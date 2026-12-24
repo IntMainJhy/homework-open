@@ -1,6 +1,6 @@
 # 商品上架资料审核 · Case 17
 
-开源技术创新应用课程综合智能体系统项目，采用**生成—验证**编排模式，对商品素材、文案、类目属性及价格进行预审，再由独立 Agent 复核风险。输出审核建议及可追溯审计记录，由人工终审决定是否上架。
+开源技术创新应用课程综合智能体系统项目，采用**生成—验证**编排模式。系统审核商品素材、文案、类目属性及价格，再由独立 Agent 复核风险，输出审核建议、命中证据与可追溯审计记录，最终交给人工决定。
 
 组长：余江昊（IntMainJhy）
 
@@ -8,7 +8,9 @@
 
 ## 快速启动
 
-需要 Python 3.11+，首版基于 Python 标准库，无需安装依赖、配置模型或申请 API Key。
+### 结构化资料模式
+
+Python 3.11+，无需安装额外依赖。兼容首版的 OCR 文本和检测结果输入。
 
 ```bash
 git clone https://github.com/IntMainJhy/homework-open.git
@@ -16,39 +18,73 @@ cd homework-open
 python3 -m listing_review examples/pass.json
 python3 -m listing_review examples/sensitive.json
 python3 -m listing_review examples/modify.json
-python3 -m unittest discover -s tests -v
 ```
 
-CLI 输出 JSON 报告。默认将审计日志追加到 `var/audit.jsonl`，支持 `--rules rules/v1.json --audit var/demo.jsonl` 自定义路径。
+### 本地图片审核模式
+
+建议使用 Python 3.11 或 3.12。安装本地 OCR 与 OpenCV 图片检测依赖，模型推理在本机完成。
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-images.txt
+
+python -m listing_review examples/image_pass.json
+python -m listing_review examples/image_phone.json
+python -m listing_review examples/image_qr.json
+python -m listing_review examples/image_mark.json
+```
+
+Windows 下可用 `py -3.12 -m venv .venv`，PowerShell 激活命令为 `.venv\Scripts\Activate.ps1`。
 
 | 样例 | 预期结果 |
 | --- | --- |
-| `pass.json` | 建议通过，待人工终审 |
-| `sensitive.json` | 素材命中手机号，立即建议驳回 |
-| `modify.json` | 文案违规与必填属性缺失，建议修改 |
+| `pass.json` / `image_pass.json` | 建议通过，待人工终审 |
+| `sensitive.json` / `image_phone.json` | 命中手机号，立即建议驳回 |
+| `image_qr.json` | 命中二维码，立即建议驳回 |
+| `image_mark.json` | 命中教学违禁标识模板，立即建议驳回 |
+| `image_unavailable.json` | 素材缺失，待复核 |
+| `modify.json` | 文案命中与必填属性缺失，建议修改 |
 
-当前是供全组协作的可运行项目底座。Agent 的初版决策依据确定性规则，后续各负责人可扩展其推理逻辑与工具调用。素材工具当前接收结构化 OCR、二维码和标识检测结果，组长后续可接入真实图片检测组件。
+默认规则为 `rules/v2.json`，旧版 `--rules rules/v1.json` 仍可用于课堂复现。CLI 输出 JSON 报告，审计日志默认追加至 `var/audit.jsonl`。
 
 ## 审核流程
 
 ```mermaid
 flowchart TD
-    A[提交商品资料] --> B[Agent 1 素材合规]
-    B -->|敏感信息命中| R[建议驳回]
-    B -->|检查失败| F[待复核]
-    B -->|素材通过| C[Agent 2 文案审核]
-    C --> D[Agent 3 类目属性审核]
-    D --> E[汇总初审结论]
-    D --> V[Agent 4 独立复核]
-    A -. 仅原始资料和规则 .-> V
-    E --> G[调度器比对风险证据]
-    V --> G
-    G -->|不一致| H[人工终审]
-    G -->|发现可修正风险| M[建议修改]
-    G -->|双方通过| P[建议通过] --> H
+    A[提交商品资料] --> B[原始素材证据采集]
+    B --> C[Agent 1 素材合规]
+    C -->|命中敏感信息| R[建议驳回]
+    C -->|资料或检测异常| F[待复核]
+    C -->|素材通过| D[Agent 2 文案审核]
+    D --> E[Agent 3 类目属性审核]
+    E --> G[汇总初审证据]
+    E --> V[Agent 4 独立复核]
+    B -. 仅原始 OCR、素材信息与授权文案 .-> V
+    G --> H[调度器比对证据与结论]
+    V --> H
+    H -->|复核异常或不一致| T[人工终审]
+    H -->|存在可修正风险| M[建议修改]
+    H -->|双方通过| P[建议通过] --> T
 ```
 
-每次派活校验六项委托契约。Agent 层负责依据工具证据作出判断，Skill 层提供可重复调用的确定性能力。
+每次派活校验六项委托契约，保留执行计划、规则版本、内容指纹、权限范围、脱敏输入、Agent 结论、命中位置、跳过原因和复核差异。Agent 1 结合确定性工具输出进行证据研判，确认手机号、二维码及违禁标识后立即关闭后续审核通道。扫描不完整时转人工复核。
+
+## 验证与追溯
+
+结构化和实际图片测试均包含在自动化用例中。真实图片用例要求安装图片检测依赖。
+
+```bash
+python -m unittest discover -s tests -v
+python -m listing_review.evaluate
+```
+
+从审核报告复制 run_id，可查询该次执行轨迹并记录人工终审。
+
+```bash
+python -m listing_review --trace <RUN_ID>
+python -m listing_review --human-review <RUN_ID> --reviewer 审核员 --decision 通过 --reason "原始资料和规则核对完成"
+```
 
 ## 模块与协作分工
 
@@ -59,20 +95,26 @@ flowchart TD
 | 成员 B | 类目属性 `agents/category.py` | `skills/category.py` |
 | 成员 C | 独立复核 `agents/verifier.py` | `skills/verifier.py` |
 
-以上角色待组内确定对应姓名；登记表中的第 5 位成员可负责测试评估、界面展示与集成验收，具体安排由小组确认。
+第 5 位成员可承担测试评估、界面展示与集成验收。各成员按小组确认的分工进行开发。
 
 ```
 listing_review/
 ├── agents/           # 四个 Agent 的决策入口
-├── skills/           # 七个自研 Skill 的代码入口
-├── models.py         # 输入、证据及输出数据契约
-├── rules.py          # 规则版本加载
+├── skills/           # 七个确定性 Skill
+├── image_evidence.py # 素材工具包的本地图片采集适配层
+├── models.py         # 共用输入、证据及输出数据契约
+├── rules.py          # 规则版本与模板快照
 ├── orchestrator.py   # 主调度及生成—验证结论汇总
-└── __main__.py       # CLI 入口
-rules/                # 版本化教学规则库
-examples/             # 合成商品资料样例
-tests/                # 流程回归及植入漏判测试
-docs/                 # 协作接口、规则治理和验收操作
+├── evaluate.py       # 验收评估运行器
+└── __main__.py       # CLI 入口、审计查询和人工终审登记
+rules/                # 版本化教学规则库、标识模板
+examples/             # 合成商品资料及实际图片测试素材
+evaluation/           # 评估用例清单（含植入漏判）
+tests/                # 模块及流程回归测试
+docs/                 # 接口、规则治理、验收操作和组长交付说明
 ```
 
-后续开发请从 main 创建个人分支，通过 Pull Request 合并，修改共享数据契约前先在组内讨论。具体接口、规则版本管理、生成验证隔离、漏判评估与人工终审说明见 [协作与验收说明](docs/development.md)。
+组员开发接口仍为 `run(context: dict, rules: dict) -> AgentResult`，请通过个人分支与 Pull Request 合并。共享数据契约变更建议先讨论后同步。
+
+- [协作接口与四项验收说明](docs/development.md)
+- [组长负责模块及验收结果](docs/leader-delivery.md)

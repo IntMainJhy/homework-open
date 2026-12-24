@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass
 from enum import StrEnum
+import math
 
 
 class Decision(StrEnum):
@@ -17,6 +18,8 @@ class Finding:
     location: str
     matched: str  # 敏感内容须脱敏
     message: str
+    image_id: str | None = None
+    bbox: tuple[int, int, int, int] | None = None  # 像素坐标 [x1, y1, x2, y2]
 
 
 @dataclass(frozen=True)
@@ -60,6 +63,12 @@ class Product:
         price = data.get("price")
         if price is not None and (isinstance(price, bool) or not isinstance(price, (int, float))):
             raise ValueError("price 必须是数字")
+        if price is not None:
+            try:
+                if not math.isfinite(price):
+                    raise ValueError("price 必须是有限数字")
+            except OverflowError as error:
+                raise ValueError("price 超出可处理的数值范围") from error
         return cls(
             product_id, *(data.get(field, "") for field in text_fields),
             attributes, price, images
@@ -75,6 +84,7 @@ class ReviewReport:
     status: str
     reason: str
     results: tuple[AgentResult, ...]
+    rule_digest: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)

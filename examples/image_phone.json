@@ -1,0 +1,23 @@
+{
+  "product_id": "IMG-002",
+  "title": "简约陶瓷马克杯",
+  "description": "适合日常饮水，容量 350mL。",
+  "category": "家居",
+  "attributes": {
+    "材质": "陶瓷",
+    "尺寸": "10cm"
+  },
+  "price": 39.9,
+  "images": [
+    {
+      "image_id": "main-1",
+      "image_type": "main",
+      "path": "materials/clean.png"
+    },
+    {
+      "image_id": "detail-2",
+      "image_type": "detail",
+      "path": "materials/phone.png"
+    }
+  ]
+}

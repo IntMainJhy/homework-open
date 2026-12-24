@@ -1,14 +1,18 @@
-"""生成—验证调度、隔离委托、失败降级及汇总。"""
+"""执行生成—验证计划，隔离委托上下文、记录证据并处理失败降级。"""
 
+import math
 from copy import deepcopy
 from pathlib import Path
+from queue import Empty, Queue
+from threading import Thread
 from uuid import uuid4
 
 from listing_review.agents import category, copy, material, verifier
+from listing_review.image_evidence import prepare_images
 from listing_review.models import AgentResult, Decision, Product, ReviewReport
-from listing_review.rules import load_rules
+from listing_review.rules import load_snapshot
 from listing_review.skills.audit import AuditLog
-from listing_review.skills.contracts import Delegation, validate_contract
+from listing_review.skills.contracts import Delegation, validate_contract, validate_result
 from listing_review.skills.scheduler import build_plan
 
 
@@ -20,65 +24,154 @@ AGENTS = {
 }
 
 
-def _evidence(results: tuple[AgentResult, ...]) -> set:
+def _evidence(results: tuple[AgentResult, ...]) -> set[tuple[str, str, str]]:
     return {
         (finding.rule_id, finding.location, finding.matched)
         for result in results for finding in result.findings
     }
 
 
-def review(product: Product, rule_path: Path, audit: AuditLog, agents: dict | None = None) -> ReviewReport:
+def _risk_list(evidence: set[tuple[str, str, str]]) -> list[dict]:
+    return [
+        {"rule_id": rule_id, "location": location, "matched": matched}
+        for rule_id, location, matched in sorted(evidence)
+    ]
+
+
+def _invoke(handler, context: dict, rules: dict, timeout: float) -> AgentResult:
+    responses = Queue(maxsize=1)
+
+    def execute() -> None:
+        try:
+            responses.put((handler(context, rules), None))
+        except Exception as error:
+            responses.put((None, error))
+
+    # Agent 仅持有独立上下文，超时后其迟到结果不会进入审核报告。
+    Thread(target=execute, daemon=True).start()
+    try:
+        result, error = responses.get(timeout=timeout)
+    except Empty as error:
+        raise TimeoutError("Agent 执行超时") from error
+    if error is not None:
+        raise error
+    return result
+
+
+def review(
+    product: Product, rule_path: Path, audit: AuditLog, agents: dict | None = None,
+    *, image_root: Path | None = None, agent_timeout: float = 60.0,
+) -> ReviewReport:
+    if not math.isfinite(agent_timeout) or agent_timeout <= 0:
+        raise ValueError("Agent 超时设置须为正数")
     run_id = str(uuid4())
     version = None
+    digest = None
     results = []
+    attempted = set()
+    plan = build_plan()
     handlers = AGENTS if agents is None else agents
 
     def finish(recommendation: str | None, status: str, reason: str) -> ReviewReport:
-        report = ReviewReport(run_id, product.product_id, version, recommendation, status, reason, tuple(results))
-        audit.record(run_id, "final", report=report.to_dict())
+        for step in plan:
+            if step.agent not in attempted:
+                audit.record(
+                    run_id, "skipped", agent=step.agent, phase=step.phase,
+                    rule_version=version, rule_digest=digest, reason=reason,
+                )
+        report = ReviewReport(run_id, product.product_id, version, recommendation, status, reason, tuple(results), digest)
+        audit.record(run_id, "final", rule_version=version, rule_digest=digest, report=report.to_dict())
         return report
 
     try:
-        rules = load_rules(rule_path)
-        version = rules["version"]
-    except (OSError, ValueError, KeyError, TypeError):
+        snapshot = load_snapshot(rule_path)
+        rules = snapshot.rules
+        version, digest = rules["version"], snapshot.digest
+    except (OSError, ValueError, KeyError, TypeError, OverflowError) as error:
+        audit.record(run_id, "start", product_id=product.product_id, rule_version=None, rule_digest=None)
+        audit.record(run_id, "rule_error", rule_file=rule_path.name, error_type=type(error).__name__)
         return finish(None, "待复核", "规则文件无法加载或校验失败")
 
-    audit.record(run_id, "start", product_id=product.product_id, rule_version=version)
-    for step in build_plan():
-        context = {field: deepcopy(getattr(product, field)) for field in step.fields}
-        contract = Delegation(
-            step.goal, context, step.fields, "AgentResult",
-            step.completion, step.failure
-        )
+    audit.record(
+        run_id, "start", product_id=product.product_id, rule_version=version, rule_digest=digest,
+        plan=[{"agent": step.agent, "phase": step.phase, "permissions": step.fields} for step in plan],
+    )
+
+    # 图片采集仅负责产生原始 OCR/二维码/标识证据，生成与复核均从同一份证据快照取数据。
+    fields = {field for step in plan for field in step.fields}
+    source = {field: deepcopy(getattr(product, field)) for field in fields}
+    try:
+        source["images"] = prepare_images(source["images"], snapshot, image_root or Path.cwd())
+    except Exception as error:
+        audit.record(run_id, "input_error", error_type=type(error).__name__, rule_version=version, rule_digest=digest)
+        return finish(None, "待复核", "图片检测准备失败，需要补充素材")
+    audit.record(
+        run_id, "input_prepared", rule_version=version, rule_digest=digest,
+        images=[
+            {key: image.get(key) for key in ("image_id", "image_type", "source", "image_sha256", "scan_status", "scan_errors")}
+            for image in source["images"]
+        ],
+    )
+
+    for step in plan:
+        if step.phase == "verification":
+            audit.record(
+                run_id, "draft_generated", rule_version=version, rule_digest=digest,
+                results=[result.to_dict() for result in results],
+            )
+
+        context = {field: deepcopy(source[field]) for field in step.fields}
+        contract = Delegation(step.goal, context, step.fields, "AgentResult", step.completion, step.failure)
+        attempted.add(step.agent)
         try:
             validate_contract(contract, step.fields)
             audit.record(
-                run_id, "dispatch", agent=step.agent, rule_version=version,
+                run_id, "dispatch", agent=step.agent, phase=step.phase, rule_version=version, rule_digest=digest,
                 input=audit.input_summary(context), goal=contract.goal, permissions=contract.permissions,
                 expected_output=contract.expected_output, completion_criteria=contract.completion_criteria,
-                failure_behavior=contract.failure_behavior
+                failure_behavior=contract.failure_behavior,
             )
-            result = handlers[step.agent](context, deepcopy(rules))
-            if not isinstance(result, AgentResult) or result.agent != step.agent or not isinstance(result.decision, Decision):
-                raise ValueError("Agent 输出不符合契约")
+            result = _invoke(handlers[step.agent], context, deepcopy(rules), agent_timeout)
+            result = validate_result(result, step.agent, step.fields, step.rule_prefixes)
+            if step.agent == "material" and result.decision is Decision.MODIFY:
+                raise ValueError("素材门禁必须给出通过、驳回或待复核")
         except Exception as error:
-            audit.record(run_id, "agent_error", agent=step.agent, error_type=type(error).__name__, rule_version=version)
-            return finish(None, "待复核", f"{step.agent} 执行失败，需要人工复核")
+            audit.record(
+                run_id, "agent_error", agent=step.agent, phase=step.phase, error_type=type(error).__name__,
+                rule_version=version, rule_digest=digest,
+            )
+            status = "待人工终审" if step.phase == "verification" else "待复核"
+            failure = "执行超时" if isinstance(error, TimeoutError) else "执行或契约校验失败"
+            return finish(None, status, f"{step.agent} {failure}，需要人工核查")
         results.append(result)
-        audit.record(run_id, "agent_result", rule_version=version, result=result.to_dict())
+        audit.record(
+            run_id, "agent_result", agent=step.agent, phase=step.phase,
+            rule_version=version, rule_digest=digest, result=result.to_dict(),
+        )
         if step.agent == "material" and result.decision is Decision.REJECT:
             return finish("建议驳回", "审核已拦截", result.reason)
-        if result.decision is Decision.REVIEW:
+        if result.decision is Decision.REVIEW and step.phase != "verification":
             return finish(None, "待复核", result.reason)
 
     material_result, copy_result, category_result, verification = results
     draft_risk = _evidence((material_result, copy_result))
     verification_risk = _evidence((verification,))
-    expected = Decision.MODIFY if copy_result.decision is Decision.MODIFY else Decision.PASS
-    if draft_risk != verification_risk or verification.decision != expected:
+    expected = copy_result.decision
+    consistent = draft_risk == verification_risk and verification.decision is expected
+    audit.record(
+        run_id, "verification_compared", rule_version=version, rule_digest=digest, consistent=consistent,
+        draft_decision=expected, verification_decision=verification.decision,
+        draft_only=_risk_list(draft_risk - verification_risk),
+        verification_only=_risk_list(verification_risk - draft_risk),
+    )
+    if verification.decision is Decision.REVIEW:
+        return finish(None, "待人工终审", f"独立复核未完成：{verification.reason}，请人工核查差异证据")
+    if not consistent:
         return finish(None, "待人工终审", "出稿与独立复核结论存在差异，请人工核对全部证据")
-    if category_result.decision is Decision.MODIFY or copy_result.decision is Decision.MODIFY:
+
+    if Decision.REJECT in (copy_result.decision, category_result.decision):
+        return finish("建议驳回", "待人工终审", "初审存在驳回结论，独立复核一致，请人工处理")
+    if Decision.MODIFY in (copy_result.decision, category_result.decision):
         return finish("建议修改", "待商家修改", "请依据命中记录修改资料后重新提交")
     if all(result.decision is Decision.PASS for result in results):
         return finish("建议通过", "待人工终审", "各审核环节及独立复核均通过，等待人工决定")

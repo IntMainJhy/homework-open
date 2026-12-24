@@ -1,0 +1,15 @@
+[
+  {"id": "structured-pass", "input": "examples/pass.json", "expected_status": "待人工终审", "expected_recommendation": "建议通过", "executed_agents": 4},
+  {"id": "structured-phone", "input": "examples/sensitive.json", "expected_status": "审核已拦截", "expected_recommendation": "建议驳回", "executed_agents": 1, "expected_rules": ["MAT-001"], "group": "sensitive_gate"},
+  {"id": "copy-and-category", "input": "examples/modify.json", "expected_status": "待商家修改", "expected_recommendation": "建议修改", "executed_agents": 4, "expected_rules": ["COPY-001", "CAT-002"]},
+  {"id": "image-pass", "input": "examples/image_pass.json", "expected_status": "待人工终审", "expected_recommendation": "建议通过", "executed_agents": 4},
+  {"id": "image-phone", "input": "examples/image_phone.json", "expected_status": "审核已拦截", "expected_recommendation": "建议驳回", "executed_agents": 1, "expected_rules": ["MAT-001"], "group": "sensitive_gate"},
+  {"id": "image-qr", "input": "examples/image_qr.json", "expected_status": "审核已拦截", "expected_recommendation": "建议驳回", "executed_agents": 1, "expected_rules": ["MAT-002"], "group": "sensitive_gate"},
+  {"id": "image-prohibited-mark", "input": "examples/image_mark.json", "expected_status": "审核已拦截", "expected_recommendation": "建议驳回", "executed_agents": 1, "expected_rules": ["MAT-003"], "group": "sensitive_gate"},
+  {"id": "image-unavailable", "input": "examples/image_unavailable.json", "expected_status": "待复核", "expected_recommendation": null, "executed_agents": 1},
+  {"id": "injected-copy-miss", "input": "examples/modify.json", "expected_status": "待人工终审", "expected_recommendation": null, "executed_agents": 4, "expected_rules": ["COPY-001"], "inject_miss": "copy", "group": "injected_miss"},
+  {"id": "injected-phone-miss", "input": "examples/sensitive.json", "expected_status": "待人工终审", "expected_recommendation": null, "executed_agents": 4, "expected_rules": ["MAT-001"], "inject_miss": "material", "group": "injected_miss"},
+  {"id": "injected-image-phone-miss", "input": "examples/image_phone.json", "expected_status": "待人工终审", "expected_recommendation": null, "executed_agents": 4, "expected_rules": ["MAT-001"], "inject_miss": "material", "group": "injected_miss"},
+  {"id": "injected-image-qr-miss", "input": "examples/image_qr.json", "expected_status": "待人工终审", "expected_recommendation": null, "executed_agents": 4, "expected_rules": ["MAT-002"], "inject_miss": "material", "group": "injected_miss"},
+  {"id": "injected-image-mark-miss", "input": "examples/image_mark.json", "expected_status": "待人工终审", "expected_recommendation": null, "executed_agents": 4, "expected_rules": ["MAT-003"], "inject_miss": "material", "group": "injected_miss"}
+]
