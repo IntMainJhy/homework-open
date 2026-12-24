@@ -161,6 +161,11 @@ class DemoHandler(BaseHTTPRequestHandler):
             "/": ("index.html", "text/html; charset=utf-8"),
             "/static/styles.css": ("styles.css", "text/css; charset=utf-8"),
             "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
+            "/static/art/basalt-landscape.jpg": ("art/basalt-landscape.jpg", "image/jpeg"),
+            "/static/art/lava-vein.jpg": ("art/lava-vein.jpg", "image/jpeg"),
+            "/static/fonts/inter.woff2": ("fonts/inter.woff2", "font/woff2"),
+            "/static/fonts/playfair-display.woff2": ("fonts/playfair-display.woff2", "font/woff2"),
+            "/static/fonts/jetbrains-mono.woff2": ("fonts/jetbrains-mono.woff2", "font/woff2"),
         }
         if path in static_files:
             name, content_type = static_files[path]

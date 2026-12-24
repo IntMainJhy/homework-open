@@ -68,7 +68,7 @@ function toast(message) {
 }
 
 function statusTone(status) {
-  if (status === "人工通过") return "green";
+  if (status === "人工通过") return "pass";
   if (["人工驳回", "审核已拦截"].includes(status)) return "red";
   return "amber";
 }
@@ -150,7 +150,7 @@ function renderProduct() {
 function stageTone(decision) {
   switch (decision) {
     case "通过":
-      return "green";
+      return "pass";
     case "驳回":
       return "red";
     case "修改":
@@ -193,6 +193,7 @@ function renderStages(results = [], events = []) {
 
 function clearResult() {
   $("#decision").dataset.tone = "gray";
+  $("#decisionLabel").textContent = "审核建议";
   $("#recommendation").textContent = "等待运行";
   $("#reason").textContent = "点击运行审核，查看当前样例的实际结果。";
   $("#meta").innerHTML = "规则版本 —<br>运行编号 —";
@@ -206,17 +207,19 @@ function clearResult() {
 function renderDecision(data) {
   const report = data.report;
   let tone = "amber";
-  if (report.recommendation === "建议通过") tone = "green";
+  if (report.recommendation === "建议通过") tone = "pass";
   if (report.recommendation === "建议驳回") tone = "red";
 
-  $("#decision").dataset.tone = tone;
-  $("#recommendation").textContent = report.recommendation || report.status;
-  $("#reason").textContent = report.reason;
+  const final = data.human_review;
+  $("#decision").dataset.tone = final ? statusTone(data.status) : tone;
+  $("#decisionLabel").textContent = final ? "人工终审结果" : "审核建议";
+  $("#recommendation").textContent = final ? data.status : (report.recommendation || report.status);
+  $("#reason").textContent = final ? `${final.reviewer} · ${final.reason}` : report.reason;
   const evaluation = data.evaluation
     ? `<br>评估 ${data.evaluation.passed ? "符合预期" : "待检查"}`
     : "";
   $("#meta").innerHTML = `
-    <strong>${escapeHtml(report.status)}</strong><br>
+    <strong>预审：${escapeHtml(final ? (report.recommendation || report.status) : report.status)}</strong><br>
     规则版本 <span class="mono">${escapeHtml(report.rule_version || "—")}</span><br>
     耗时 <span class="mono">${(data.elapsed_ms / 1000).toFixed(2)} s</span><br>
     <span title="${escapeHtml(report.run_id)}" class="mono">${escapeHtml(report.run_id.slice(0, 8))}…</span>
@@ -324,9 +327,6 @@ function showRecord(record) {
   renderProduct();
   showResult(record);
   renderHuman(record);
-  if (record.human_review) {
-    $("#meta").insertAdjacentHTML("afterbegin", `<span class="status-label" data-tone="${statusTone(record.status)}">${escapeHtml(record.status)}</span><br>`);
-  }
 }
 
 function renderMode() {
@@ -503,7 +503,7 @@ $("#submitForm").addEventListener("input", updatePreview);
 
 async function fillSample() {
   try {
-    const response = await fetch("/materials/product-cup.jpg");
+    const response = await fetch("materials/product-cup.jpg");
     if (!response.ok) throw new Error("示例图片不可读取");
     const blob = await response.blob();
     $("#title").value = "简约陶瓷茶杯";
@@ -537,6 +537,7 @@ $("#submitForm").addEventListener("submit", async event => {
   if (button.disabled) return;
   button.disabled = true;
   button.textContent = "正在审核，请稍候…";
+  $("#headerSubmit").textContent = "正在审核…";
   const fields = [...$("#submitForm").elements].filter(element => element !== button);
   fields.forEach(element => { element.disabled = true; });
   $("#fillSample").disabled = true;
@@ -558,7 +559,8 @@ $("#submitForm").addEventListener("submit", async event => {
   finally {
     fields.forEach(element => { element.disabled = false; });
     button.disabled = false;
-    button.textContent = "提交并开始审核 ↗";
+    button.textContent = "提交并开始审核";
+    $("#headerSubmit").textContent = "提交审核";
     $("#fillSample").disabled = false;
     $("#fillSampleAside").disabled = false;
   }

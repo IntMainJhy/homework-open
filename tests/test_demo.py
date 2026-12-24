@@ -47,9 +47,13 @@ class DemoTests(unittest.TestCase):
         port = self.start_server()
         status, html = self.request(port, "GET", "/")
         self.assertEqual(status, 200)
-        self.assertIn(b"/static/app.js", html)
+        self.assertIn(b"static/app.js", html)
 
-        for path in ("/static/styles.css", "/static/app.js", "/materials/clean.png"):
+        for path in (
+            "/static/styles.css", "/static/app.js", "/materials/clean.png",
+            "/static/art/basalt-landscape.jpg", "/static/art/lava-vein.jpg",
+            "/static/fonts/inter.woff2", "/static/fonts/playfair-display.woff2", "/static/fonts/jetbrains-mono.woff2",
+        ):
             status, content = self.request(port, "GET", path)
             self.assertEqual(status, 200, path)
             self.assertTrue(content)

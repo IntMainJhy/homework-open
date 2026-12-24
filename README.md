@@ -29,6 +29,8 @@ python -m listing_review.demo
 
 Windows PowerShell 下可使用 `py -3.12 -m venv .venv` 建立虚拟环境，用 `.venv\Scripts\Activate.ps1` 激活后执行相同的安装和启动命令。端口占用时可以运行 `python -m listing_review.demo --port 8766`。
 
+前端采用黑曜石、玄武岩与熔岩橙视觉体系，图片和 Inter、Playfair Display、JetBrains Mono 字体全部随仓库提供，运行时无需请求外部 CDN。字体许可证见 `listing_review/demo/static/fonts/`。
+
 服务只在本地监听，默认审计日志写入 `var/demo/audit.jsonl`，商品与上传素材保存在 `var/demo/audit-products/`，重启后可继续查看。静态界面、商品存储与接口位于 `listing_review/demo/`，组员可以继续完善商品编辑、风险坐标展示及端到端验收。运行 `python -m listing_review.demo --help` 查看规则版本、端口和审计日志参数。
 
 ### 结构化资料模式
