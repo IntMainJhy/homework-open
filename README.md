@@ -8,13 +8,34 @@
 
 ## 快速启动
 
-### 结构化资料模式
+### 浏览器演示（推荐）
 
-Python 3.11+，无需安装额外依赖。兼容首版的 OCR 文本和检测结果输入。
+使用 Python 3.11 或 3.12，安装本地图片检测依赖后启动演示服务。
 
 ```bash
 git clone https://github.com/IntMainJhy/homework-open.git
 cd homework-open
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-images.txt
+python -m listing_review.demo
+```
+
+在浏览器打开 [http://127.0.0.1:8765/](http://127.0.0.1:8765/)，进入品审 Web 工作台。
+
+- **提交商品审核**：填写标题、类目、价格、详情与属性，上传主图、详情图。点击「载入示例商品」也可立即体验。
+- **审核工作台**：查看提交记录、四个 Agent、规则版本、风险位置及审计轨迹，并登记人工终审决定。教学样例标签页提供原来的七个预设用例。
+- **商品展示**：查看已提交商品的预览、规格、价格、审核状态，按人工通过状态筛选。商品展示仅供本地课堂演示。
+
+Windows PowerShell 下可使用 `py -3.12 -m venv .venv` 建立虚拟环境，用 `.venv\Scripts\Activate.ps1` 激活后执行相同的安装和启动命令。端口占用时可以运行 `python -m listing_review.demo --port 8766`。
+
+服务只在本地监听，默认审计日志写入 `var/demo/audit.jsonl`，商品与上传素材保存在 `var/demo/audit-products/`，重启后可继续查看。静态界面、商品存储与接口位于 `listing_review/demo/`，组员可以继续完善商品编辑、风险坐标展示及端到端验收。运行 `python -m listing_review.demo --help` 查看规则版本、端口和审计日志参数。
+
+### 结构化资料模式
+
+从仓库根目录运行，Python 3.11+ 无需额外图片依赖。兼容首版的 OCR 文本和检测结果输入。
+
+```bash
 python3 -m listing_review examples/pass.json
 python3 -m listing_review examples/sensitive.json
 python3 -m listing_review examples/modify.json
@@ -34,8 +55,6 @@ python -m listing_review examples/image_phone.json
 python -m listing_review examples/image_qr.json
 python -m listing_review examples/image_mark.json
 ```
-
-Windows 下可用 `py -3.12 -m venv .venv`，PowerShell 激活命令为 `.venv\Scripts\Activate.ps1`。
 
 | 样例 | 预期结果 |
 | --- | --- |
@@ -78,6 +97,7 @@ flowchart TD
 ```bash
 python -m unittest discover -s tests -v
 python -m listing_review.evaluate
+python -m listing_review.evaluate --case injected-initial-ocr-miss
 ```
 
 从审核报告复制 run_id，可查询该次执行轨迹并记录人工终审。
@@ -107,6 +127,7 @@ listing_review/
 ├── rules.py          # 规则版本与模板快照
 ├── orchestrator.py   # 主调度及生成—验证结论汇总
 ├── evaluate.py       # 验收评估运行器
+├── demo/             # 本地 Web 工作台、商品记录存储与 HTML、CSS、JS
 └── __main__.py       # CLI 入口、审计查询和人工终审登记
 rules/                # 版本化教学规则库、标识模板
 examples/             # 合成商品资料及实际图片测试素材
@@ -119,3 +140,4 @@ docs/                 # 接口、规则治理、验收操作和组长交付说�
 
 - [协作接口与四项验收说明](docs/development.md)
 - [组长负责模块及验收结果](docs/leader-delivery.md)
+- [第二组成员开发任务书（Word）](docs/第二组商品上架资料审核开发任务书.docx)

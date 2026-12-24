@@ -12,8 +12,16 @@ from listing_review.orchestrator import AGENTS, review
 from listing_review.skills.audit import AuditLog
 
 
-def evaluate(manifest_path: Path, rule_path: Path, audit: AuditLog) -> dict:
+def evaluate(
+    manifest_path: Path, rule_path: Path, audit: AuditLog,
+    *, case_ids: set[str] | None = None,
+) -> dict:
     cases = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if case_ids is not None:
+        unknown = case_ids - {case["id"] for case in cases}
+        if unknown:
+            raise ValueError(f"未找到评估用例：{', '.join(sorted(unknown))}")
+        cases = [case for case in cases if case["id"] in case_ids]
     project_root = manifest_path.resolve().parent.parent
     outcomes = []
     for case in cases:
@@ -93,8 +101,12 @@ def main() -> None:
     parser.add_argument("--manifest", type=Path, default=Path("evaluation/cases.json"))
     parser.add_argument("--rules", type=Path, default=Path("rules/v2.json"))
     parser.add_argument("--audit", type=Path, default=Path("var/evaluation.jsonl"))
+    parser.add_argument("--case", action="append", metavar="CASE_ID", help="仅运行指定评估用例，可重复指定")
     args = parser.parse_args()
-    report = evaluate(args.manifest, args.rules, AuditLog(args.audit))
+    try:
+        report = evaluate(args.manifest, args.rules, AuditLog(args.audit), case_ids=set(args.case) if args.case else None)
+    except (OSError, ValueError, KeyError) as error:
+        parser.exit(2, f"评估未完成：{error}\n")
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if report["passed"] != report["total"]:
         raise SystemExit(1)

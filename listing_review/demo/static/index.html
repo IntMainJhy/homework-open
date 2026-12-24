@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>品审 · 商品审核工作台</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#submit" aria-label="品审首页">
+        <span class="brand-mark" aria-hidden="true">品</span>
+        <span><strong>品审</strong><small>商品合规工作台</small></span>
+      </a>
+      <p class="nav-label">商家中心</p>
+      <nav class="navigation" aria-label="主导航">
+        <a href="#submit" data-page="submit"><span class="nav-icon">＋</span>提交商品审核</a>
+        <a href="#products" data-page="products"><span class="nav-icon">▦</span>商品展示</a>
+        <p class="nav-label">审核中心</p>
+        <a href="#review" data-page="review"><span class="nav-icon">✓</span>审核工作台<span id="queueBadge" class="nav-count" hidden>0</span></a>
+      </nav>
+      <div class="side-footer"><span class="online-dot"></span><div><strong>本地审核服务</strong><small>Case 17 · 第二组</small></div></div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="breadcrumb"><span>商品管理</span><span class="slash">/</span><strong id="breadcrumb">提交商品审核</strong></div>
+        <div class="top-right"><span class="system-tag"><span class="online-dot"></span>审核引擎在线</span><span class="avatar" aria-hidden="true">商</span><span class="role">本地演示</span></div>
+      </header>
+      <main id="main">
+        <section id="page-submit" class="page">
+          <div class="page-heading"><div><p class="section-label">商家中心</p><h1>提交商品审核</h1><p>完善商品资料，提交后由四个智能体检查合规风险。</p></div><button class="button secondary" id="fillSample" type="button">载入示例商品</button></div>
+          <div class="process-strip" aria-label="上架审核流程"><div class="process active"><span>1</span><div><strong>提交资料</strong><small>填写信息、上传图片</small></div></div><div class="connector"></div><div class="process"><span>2</span><div><strong>智能预审</strong><small>四个 Agent 协同</small></div></div><div class="connector"></div><div class="process"><span>3</span><div><strong>人工终审</strong><small>记录最终决定</small></div></div></div>
+          <div class="submit-layout">
+            <form id="submitForm" class="form-stack">
+              <section class="panel form-panel"><div class="panel-heading"><div class="section-index">01</div><div><h2>商品基础信息</h2><p>商品标题、类目及销售价格</p></div></div>
+                <div class="form-body">
+                  <label for="title">商品标题 <span class="required">*</span></label><input id="title" name="title" maxlength="120" placeholder="输入商品标题，如 简约陶瓷茶杯" required>
+                  <div class="form-row"><div><label for="category">商品类目 <span class="required">*</span></label><select id="category" name="category" required><option value="">请选择类目</option></select></div><div><label for="price">商品价格（元） <span class="required">*</span></label><div class="input-prefix"><span>¥</span><input id="price" type="number" name="price" min="0" step="0.01" placeholder="0.00" required></div></div></div>
+                  <label for="description">商品详情 <span class="required">*</span></label><textarea id="description" name="description" maxlength="3000" rows="4" placeholder="描述商品特点、规格与使用场景" required></textarea><div class="text-count" id="descriptionCount">0 / 3000</div>
+                </div>
+              </section>
+              <section class="panel form-panel"><div class="panel-heading"><div class="section-index">02</div><div><h2>商品属性</h2><p>根据所选类目补充规格信息，缺失项将在审核中标记</p></div></div><div id="attributeFields" class="form-body property-grid"><p class="empty">选择商品类目后会出现对应的属性输入项。</p></div></section>
+              <section class="panel form-panel"><div class="panel-heading"><div class="section-index">03</div><div><h2>商品素材</h2><p>上传真实主图与详情图，将进行 OCR、二维码和标识检测。</p></div></div>
+                <div class="form-body"><div id="uploads" class="upload-grid"></div><label for="images" class="upload-drop" id="dropZone"><span class="upload-symbol">＋</span><strong>点击选择或拖放图片</strong><small>PNG、JPG、WebP · 最多 5 张 · 每张 ≤ 5 MB</small><input id="images" type="file" accept="image/png,image/jpeg,image/webp" multiple></label><div id="imageError" class="error" role="alert" hidden></div></div>
+              </section>
+              <div id="submitError" class="error" role="alert" hidden></div>
+              <div class="submit-footer"><p>所有审核结果均保存在当前设备。</p><button type="submit" id="submitButton" class="button primary">提交并开始审核 <span aria-hidden="true">↗</span></button></div>
+            </form>
+            <aside class="submit-aside">
+              <section class="panel preview-panel"><div class="compact-heading"><h2>商品预览</h2><span class="mini-tag">实时</span></div><div id="previewImage" class="preview-photo"><span>待上传主图</span></div><div class="preview-info"><span id="previewCategory" class="category-label">未选类目</span><h3 id="previewTitle">商品标题</h3><div id="previewPrice" class="preview-price">¥ —</div><p id="previewDescription">商品详情将在此显示。</p></div></section>
+              <section class="guidance"><div class="guidance-icon">!</div><div><h3>提交前请确认</h3><ul><li>图片中无手机号、二维码或违禁标识</li><li>宣传文案真实，避免极限词</li><li>类目、属性、价格与实际商品一致</li></ul></div></section>
+              <section class="sample-card"><img src="/materials/product-cup.jpg" alt="陶瓷茶杯示例商品"><div><h3>首次体验审核？</h3><p>载入一件示例商品，可直接提交以查看完整流程。</p><button id="fillSampleAside" class="text-button" type="button">使用示例商品 →</button></div></section>
+            </aside>
+          </div>
+        </section>
+
+        <section id="page-review" class="page" hidden>
+          <div class="page-heading"><div><p class="section-label">审核中心</p><h1>审核工作台</h1><p>查看商品风险、智能体执行轨迹和人工终审结果。</p></div><a href="#submit" class="button primary">＋ 提交商品</a></div>
+          <div class="stat-grid"><div class="stat"><span>全部提交</span><strong id="statTotal">0</strong><small>商品审核记录</small></div><div class="stat"><span>待人工终审</span><strong id="statPending">0</strong><small>需要人工决定</small></div><div class="stat"><span>待整改 / 复核</span><strong id="statRisk">0</strong><small>需要处理的风险资料</small></div><div class="stat"><span>人工通过</span><strong id="statApproved">0</strong><small>可查看完整商品展示</small></div></div>
+          <div class="review-layout">
+            <section class="panel queue-panel"><div class="queue-tabs" role="group" aria-label="审核数据来源"><button data-mode="products" class="active">提交记录</button><button data-mode="cases">教学样例</button></div><nav id="caseList" class="case-list" aria-label="审核记录"></nav></section>
+            <div class="review-content">
+              <section id="reviewEmpty" class="panel empty-state"><span class="empty-symbol">✓</span><h2>请选择商品审核记录</h2><p>在左侧选择已提交的商品，或使用教学样例体验审核。</p><a href="#submit" class="button primary">提交第一件商品</a><button id="tryCases" class="button secondary" type="button">查看教学样例</button></section>
+              <div id="reviewDetail" hidden>
+                <div class="review-title"><div><h2 id="reviewProductTitle">商品审核</h2><p id="caseDescription"></p></div><button id="run" class="button primary" disabled>运行审核</button></div>
+                <section class="panel decision" id="decision" data-tone="gray" aria-live="polite"><div><p class="decision-label">审核建议</p><h2 id="recommendation">等待运行</h2><p id="reason">选择样例后运行审核。</p></div><div id="meta" class="meta">规则版本 —</div></section>
+                <section class="panel"><div class="compact-heading"><h2>智能体执行流程</h2><span id="stageCount" class="mini-tag">0 / 4 已执行</span></div><div id="stages" class="stages"></div></section>
+                <div class="review-split"><section class="panel"><div class="compact-heading"><h2>原始商品资料</h2></div><div class="inside" id="product"></div></section><section class="panel"><div class="compact-heading"><h2>风险命中记录</h2><span id="findingCount" class="mini-tag">—</span></div><div class="inside findings" id="findings"></div></section></div>
+                <section class="panel" id="humanPanel" hidden><div class="compact-heading"><h2>人工终审</h2><span class="mini-tag">审核员操作</span></div><div id="humanResult" class="inside" hidden></div><form id="humanForm" class="form-body"><div class="form-row"><div><label for="reviewer">审核人</label><input id="reviewer" maxlength="100" required placeholder="填写审核人姓名"></div><div><label for="humanDecision">终审决定</label><select id="humanDecision" required><option value="">选择决定</option><option value="通过">通过</option><option value="驳回">驳回</option><option value="要求修改">要求修改</option></select></div></div><label for="humanReason">终审理由</label><textarea id="humanReason" rows="3" maxlength="1000" required placeholder="记录核对依据与最终处理意见"></textarea><div id="humanError" class="error" role="alert" hidden></div><button class="button primary" id="humanButton" type="submit">登记终审决定</button></form></section>
+                <section class="panel"><div class="compact-heading"><h2>执行日志</h2><span class="mini-tag">审计轨迹</span></div><div class="log-body" id="logs"><p class="empty">运行后可查看完整审计轨迹。</p></div><details class="raw"><summary>查看原始 JSON 报告</summary><pre id="raw">暂无运行数据</pre></details></section>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="page-products" class="page" hidden>
+          <div class="page-heading"><div><p class="section-label">商家中心</p><h1>商品展示</h1><p>浏览已提交的商品资料和审核状态，人工通过后可查看合规展示预览。</p></div><a href="#submit" class="button primary">＋ 新建商品</a></div>
+          <div class="catalog-header"><div class="catalog-filters" role="group" aria-label="筛选商品"><button class="active" data-filter="all">全部商品 <span id="productCount">0</span></button><button data-filter="approved">人工通过 <span id="approvedCount">0</span></button><button data-filter="pending">待处理 <span id="pendingCount">0</span></button></div><input id="searchProducts" type="search" placeholder="搜索商品标题或类目" aria-label="搜索商品"></div>
+          <div id="catalog" class="catalog"></div>
+          <div id="catalogEmpty" class="panel catalog-empty" hidden><img src="/materials/product-cup.jpg" alt="示例茶杯商品图"><div><p class="section-label">商品展示预览</p><h2>开始建立你的商品库</h2><p>提交商品后将在这里显示图片、价格、类目与审核状态。</p><a href="#submit" class="button primary">提交商品审核</a></div></div>
+        </section>
+      </main>
+      <footer class="workspace-footer">品审 · 商品上架资料审核 <span>本地教学项目 / 生成—验证</span></footer>
+    </div>
+  </div>
+  <dialog id="productDialog"><div class="dialog-head"><h2>商品详情预览</h2><button id="closeDialog" class="icon-button" aria-label="关闭商品详情">×</button></div><div id="dialogBody"></div></dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

@@ -147,6 +147,38 @@ python -m listing_review.evaluate
 - 成员 A：完善文案上下文判断、词库内容与误报申诉流程。
 - 成员 B：完善类目映射、属性类型、匹配及价格规则。
 - 成员 C：完善独立复核策略，补充更多漏判和原始数据边界样例。
-- 其他成员：协助评估集维护、系统交互与演示。
+- 其他成员：在已接入商品提交、图片上传、人工终审和商品展示的 Web 工作台基础上完善风险坐标高亮、整改重提体验、历史筛选与端到端验收。
 
 成员模块变更后通过现有统一契约和主流程完成集成测试。
+
+## 7. 浏览器演示开发入口
+
+安装 `requirements-images.txt` 后，从项目根目录执行 `python -m listing_review.demo`，访问 `http://127.0.0.1:8765/`。
+
+| 文件 | 职责 |
+| --- | --- |
+| `listing_review/demo/__main__.py` | 本地 HTTP 服务启动与端口、规则、审计参数 |
+| `listing_review/demo/server.py` | 商品、演示样例、请求处理、CLI 调用及审计结果回传 |
+| `listing_review/demo/products.py` | 商品持久化、上传校验、图片路径及人工决定 |
+| `listing_review/demo/static/index.html` | 商家提交、审核工作台、商品展示三个页面 |
+| `listing_review/demo/static/styles.css` | 页面布局、状态样式与响应式设计 |
+| `listing_review/demo/static/app.js` | 表单、实时预览、图片上传、审核和终审、商品筛选及详情 |
+
+以下接口由 Web 工作台调用，其他组员开发时可复用。
+
+| 请求 | 参数或返回 |
+| --- | --- |
+| `GET /api/config` | 当前规则版本和类目属性配置 |
+| `GET /api/products` | 商品资料、报告与最新人工终审状态列表 |
+| `POST /api/products` | 商品 JSON，`images` 为 1–5 张图片的 Base64 字符串数组，每张最多 5 MB。返回商品、报告、事件和状态 |
+| `GET /api/products/{id}` | 查询一件商品的原始资料、报告和审计事件 |
+| `POST /api/products/{id}/human-review` | 人工决定 JSON，含 `reviewer`、`decision`、`reason`，返回更新后的记录 |
+| `GET /uploads/{id}/{filename}` | 读取对应本地商品图片 |
+| `GET /api/cases` | 返回演示样例 ID、名称、介绍、商品字段及图片地址 |
+| `POST /api/run` | JSON 请求体为 `{"case": "image_phone"}`，返回实际报告 `report`、审计事件 `events`、耗时 `elapsed_ms`，漏判样例附带评估结果 `evaluation` |
+
+普通样例通过现有审核 CLI 执行，植入初审 OCR 漏判样例在独立进程中执行评估器的指定用例。界面根据审核报告和审计事件展示 Agent 通过、驳回、修改、待复核、已跳过和异常状态。
+
+提交商品页面把表单转换为 `Product` 的 JSON 数据，图片文件保存至商品目录，并使用现有 CLI 调用 `orchestrator.review`。人工终审意见使用 `AuditLog.record_human_review` 追加记录。系统建议通过后仍需要审核员明确填写审核人、决定及理由。被门禁拦截、待修改或证据不足的商品需整改重提后才可通过。商品展示是本地资料预览，人工通过状态来自审计记录。组员可扩展风险区域标注、整改重提和验收场景。
+
+本地演示日志默认保存于 `var/demo/audit.jsonl`，每件商品原始图片与记录保存于同目录的 `audit-products/`。所有本地数据均由 Git 忽略。服务支持 `--port`、`--rules` 和 `--audit` 参数，单个评估样例可执行 `python -m listing_review.evaluate --case injected-initial-ocr-miss` 复现。
