@@ -93,7 +93,8 @@ async function refreshRecords() {
 }
 
 function upsertRecord(record) {
-  records = [record, ...records.filter(item => item.id !== record.id)];
+  records = [record, ...records.filter(item => item.id !== record.id)]
+    .sort((a, b) => b.submitted_at.localeCompare(a.submitted_at));
   updateStats();
   renderCatalog();
 }
@@ -400,7 +401,11 @@ $("#caseList").addEventListener("click", event => {
   const button = event.target.closest("[data-case]");
   if (!button || busy) return;
   if (reviewMode === "cases") selectCase(button.dataset.case);
-  else location.hash = `review/${button.dataset.case}`;
+  else {
+    const target = `#review/${button.dataset.case}`;
+    if (location.hash === target) selectRecord(button.dataset.case);
+    else location.hash = target;
+  }
 });
 $("#run").addEventListener("click", run);
 $("#tryCases").addEventListener("click", () => switchMode("cases"));
