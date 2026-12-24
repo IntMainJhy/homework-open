@@ -1,0 +1,11 @@
+{
+  "product_id": "DEMO-002",
+  "title": "宣传测试商品",
+  "description": "课堂合成样例。",
+  "category": "家居",
+  "attributes": {"材质": "陶瓷", "尺寸": "10cm"},
+  "price": 39.9,
+  "images": [
+    {"image_id": "main", "ocr_text": "演示号码 138-0000-0000", "qr_detected": false, "labels": [], "scan_status": "complete"}
+  ]
+}

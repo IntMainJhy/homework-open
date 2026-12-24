@@ -1,0 +1,11 @@
+{
+  "product_id": "DEMO-003",
+  "title": "全网第一家居杯",
+  "description": "容量 350mL。",
+  "category": "家居",
+  "attributes": {"材质": "陶瓷"},
+  "price": 39.9,
+  "images": [
+    {"image_id": "main", "ocr_text": "陶瓷马克杯", "qr_detected": false, "labels": [], "scan_status": "complete"}
+  ]
+}
