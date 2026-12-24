@@ -1,8 +1,8 @@
 """跨模块的输入、风险证据与审核结果契约。"""
 
+import math
 from dataclasses import asdict, dataclass
 from enum import StrEnum
-import math
 
 
 class Decision(StrEnum):

@@ -5,8 +5,10 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from listing_review.agents.material import run as run_material
+from listing_review.image_evidence import prepare_images
 from listing_review.models import AgentResult, Decision, Finding, Product
 from listing_review.orchestrator import AGENTS, review
 from listing_review.rules import load_snapshot
@@ -122,6 +124,26 @@ class LeaderTests(unittest.TestCase):
         self.assertIsNone(report.recommendation)
         self.assertEqual(report.status, "待复核")
 
+    def test_output_contract_checks_rule_registry_and_source_positions(self):
+        context = {"title": "全网第一", "description": "测试"}
+        rules = load_snapshot(RULES).rules
+        for rule_id, location in (("COPY-999", "title:0"), ("COPY-001", "title:99"), ("COPY-001", "title:invalid")):
+            with self.subTest(rule=rule_id, location=location), self.assertRaises(ValueError):
+                result = AgentResult("copy", Decision.MODIFY, (
+                    Finding(rule_id, location, "全网第一", "模拟错误输出"),
+                ), "需修改")
+                validate_result(result, "copy", ("title", "description"), ("COPY-",), context=context, rules=rules)
+
+        image_context = {"images": [{"image_id": "main", "ocr_text": "", "width": 100, "height": 100}]}
+        for finding in (
+            Finding("MAT-002", "images[3].qr_detected", "二维码", "位置错误"),
+            Finding("MAT-002", "images[0].qr_detected", "二维码", "图片标识错误", "detail"),
+            Finding("MAT-002", "images[0].qr_detected", "二维码", "坐标错误", "main", (0, 0, 120, 100)),
+        ):
+            with self.subTest(finding=finding), self.assertRaises(ValueError):
+                result = AgentResult("material", Decision.REJECT, (finding,), "素材违规")
+                validate_result(result, "material", ("images",), ("MAT-",), context=image_context, rules=rules)
+
     def test_copy_timeout_downgrades_without_running_later_agents(self):
         release = threading.Event()
         self.addCleanup(release.set)
@@ -146,6 +168,79 @@ class LeaderTests(unittest.TestCase):
         self.assertEqual(report.status, "待人工终审")
         self.assertIsNone(report.recommendation)
         self.assertEqual(len(report.results), 3)
+
+    def test_initial_image_scan_timeout_fails_closed(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def slow(*args):
+            release.wait()
+            return []
+
+        with patch("listing_review.orchestrator.prepare_images", side_effect=slow):
+            report = self.review("pass.json", scan_timeout=0.05)
+        self.assertEqual(report.status, "待复核")
+        self.assertIsNone(report.recommendation)
+        self.assertFalse(report.results)
+        events = self.audit.read_run(report.run_id)
+        self.assertTrue(any(event.get("phase") == "material_gate" and event.get("error_type") == "TimeoutError" for event in events))
+
+    def test_verification_scan_timeout_routes_to_human(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def slow(*args):
+            release.wait()
+            return []
+
+        initial = prepare_images(self.load("pass.json").images, load_snapshot(RULES), ROOT / "examples")
+        calls = 0
+
+        def scan(*args):
+            nonlocal calls
+            calls += 1
+            return initial if calls == 1 else slow(*args)
+
+        with patch("listing_review.orchestrator.prepare_images", side_effect=scan):
+            report = self.review("pass.json", scan_timeout=0.05)
+        self.assertEqual(report.status, "待人工终审")
+        self.assertEqual(len(report.results), 3)
+        self.assertTrue(any(event.get("phase") == "verification" and event.get("error_type") == "TimeoutError" for event in self.audit.read_run(report.run_id)))
+
+    def test_image_content_change_between_scans_blocks_verification(self):
+        initial = prepare_images(self.load("pass.json").images, load_snapshot(RULES), ROOT / "examples")
+        initial[0]["image_sha256"] = "a" * 64
+        changed = [{**initial[0], "image_sha256": "b" * 64}]
+        with patch("listing_review.orchestrator.prepare_images", side_effect=[initial, changed]):
+            report = self.review("pass.json")
+        self.assertEqual(report.status, "待人工终审")
+        self.assertIsNone(report.recommendation)
+        self.assertEqual(len(report.results), 3)
+        self.assertTrue(any(event["event"] == "input_changed" for event in self.audit.read_run(report.run_id)))
+
+    def test_verification_rescans_original_evidence_after_initial_ocr_miss(self):
+        first = prepare_images(self.load("pass.json").images, load_snapshot(RULES), ROOT / "examples")
+        first[0]["image_id"] = "main-1"
+        first[0]["image_sha256"] = "f" * 64
+        second = [{**first[0], "ocr_text": "138-0000-0000"}]
+        calls = []
+
+        def collect(images, snapshot, root):
+            if images != self.load("image_pass.json").images:
+                raise AssertionError("复核未收到原始图片输入")
+            calls.append(images)
+            return first if len(calls) == 1 else second
+
+        with patch("listing_review.orchestrator.prepare_images", side_effect=collect):
+            report = self.review("image_pass.json")
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(report.results[0].decision, Decision.PASS)
+        self.assertEqual(report.results[-1].decision, Decision.REJECT)
+        self.assertEqual(report.status, "待人工终审")
+        events = self.audit.read_run(report.run_id)
+        self.assertTrue(any(event["event"] == "verification_input_prepared" for event in events))
+        comparison = next(event for event in events if event["event"] == "verification_compared")
+        self.assertEqual(comparison["verification_only"][0]["rule_id"], "MAT-001")
 
     def test_verification_difference_is_recorded(self):
         agents = {**AGENTS, "copy": lambda context, rules: AgentResult("copy", Decision.PASS, (), "植入漏判")}

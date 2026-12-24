@@ -1,5 +1,6 @@
 """Skill 2：校验六项委托契约、权限及 Agent 输出。"""
 
+import re
 from dataclasses import dataclass, replace
 
 from listing_review.models import AgentResult, Decision, Finding
@@ -31,7 +32,43 @@ def _location_allowed(location: str, fields: tuple[str, ...]) -> bool:
     return any(location == field or location.startswith((f"{field}.", f"{field}:", f"{field}[")) for field in fields)
 
 
-def validate_result(result: AgentResult, agent: str, allowed_fields: tuple[str, ...], rule_prefixes: tuple[str, ...]) -> AgentResult:
+def _validate_evidence_source(finding: Finding, context: dict, rules: dict | None) -> None:
+    if rules is not None:
+        if finding.rule_id.startswith("COPY-") and finding.rule_id not in {term["id"] for term in rules["copy_terms"]}:
+            raise ValueError("文案证据引用了当前词库中不存在的规则")
+        if finding.rule_id.startswith("MAT-") and finding.rule_id not in ("MAT-001", "MAT-002", "MAT-003"):
+            raise ValueError("素材证据引用了当前工具包中不存在的规则")
+
+    location = finding.location
+    if location.startswith("images"):
+        match = re.match(r"^images\[(\d+)\](?:\.|$)", location)
+        if match is None or int(match[1]) >= len(context.get("images", [])):
+            raise ValueError("风险证据引用了不存在的图片")
+        image = context["images"][int(match[1])]
+        if finding.image_id is not None and finding.image_id != image.get("image_id"):
+            raise ValueError("图片标识与风险证据所在图片不一致")
+        offset = re.fullmatch(r"images\[\d+\]\.ocr_text:(\d+)", location)
+        if location.startswith(f"images[{match[1]}].ocr_text:") and (
+            offset is None or int(offset[1]) >= len(image.get("ocr_text") or "")
+        ):
+            raise ValueError("OCR 命中字符位置超出原始证据范围")
+        if finding.bbox is not None and image.get("width") and image.get("height"):
+            if finding.bbox[2] > image["width"] or finding.bbox[3] > image["height"]:
+                raise ValueError("风险坐标超出图片像素范围")
+    elif finding.image_id is not None or finding.bbox is not None:
+        raise ValueError("只有图片证据可以附带图片标识及像素坐标")
+
+    for field in ("title", "description"):
+        if location.startswith(f"{field}:"):
+            position = location.split(":", 1)[1]
+            if not position.isascii() or not position.isdigit() or int(position) >= len(context[field]):
+                raise ValueError("文案命中字符位置超出原始文案范围")
+
+
+def validate_result(
+    result: AgentResult, agent: str, allowed_fields: tuple[str, ...], rule_prefixes: tuple[str, ...],
+    *, context: dict | None = None, rules: dict | None = None,
+) -> AgentResult:
     if not isinstance(result, AgentResult) or result.agent != agent or not isinstance(result.decision, Decision):
         raise ValueError("Agent 输出身份或结论格式不符合契约")
     if not isinstance(result.reason, str) or not result.reason.strip():
@@ -61,6 +98,8 @@ def validate_result(result: AgentResult, agent: str, allowed_fields: tuple[str, 
             x1, y1, x2, y2 = finding.bbox
             if not (0 <= x1 <= x2 and 0 <= y1 <= y2):
                 raise ValueError("风险坐标范围无效")
+        if context is not None:
+            _validate_evidence_source(finding, context, rules)
         findings.append(replace(
             finding, matched=redact_phones(finding.matched), message=redact_phones(finding.message),
             image_id=redact_phones(finding.image_id) if finding.image_id is not None else None,

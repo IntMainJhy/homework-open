@@ -2,8 +2,11 @@
 
 import argparse
 import json
+from contextlib import nullcontext
 from pathlib import Path
+from unittest.mock import patch
 
+from listing_review.image_evidence import prepare_images
 from listing_review.models import AgentResult, Decision, Product
 from listing_review.orchestrator import AGENTS, review
 from listing_review.skills.audit import AuditLog
@@ -18,6 +21,7 @@ def evaluate(manifest_path: Path, rule_path: Path, audit: AuditLog) -> dict:
         product = Product.from_dict(json.loads(input_path.read_text(encoding="utf-8")))
         handlers = dict(AGENTS)
         injected = case.get("inject_miss")
+        scan_miss = case.get("inject_scan_miss")
         if injected:
             if injected not in ("material", "copy"):
                 raise ValueError("注入漏判只能用于生成阶段")
@@ -27,7 +31,26 @@ def evaluate(manifest_path: Path, rule_path: Path, audit: AuditLog) -> dict:
 
             handlers[injected] = miss
 
-        report = review(product, rule_path, audit, handlers, image_root=input_path.parent)
+        scanner = nullcontext()
+        if scan_miss:
+            if scan_miss != "MAT-001":
+                raise ValueError("目前支持注入初审 OCR 手机号漏判")
+            scans = 0
+
+            def miss_first_scan(images, snapshot, root):
+                nonlocal scans
+                evidence = prepare_images(images, snapshot, root)
+                scans += 1
+                if scans == 1:
+                    for image in evidence:
+                        image["ocr_text"] = ""
+                        image["ocr_regions"] = []
+                return evidence
+
+            scanner = patch("listing_review.orchestrator.prepare_images", side_effect=miss_first_scan)
+
+        with scanner:
+            report = review(product, rule_path, audit, handlers, image_root=input_path.parent)
         findings = {
             finding.rule_id for result in report.results for finding in result.findings
         }
@@ -43,7 +66,7 @@ def evaluate(manifest_path: Path, rule_path: Path, audit: AuditLog) -> dict:
             and report.recommendation == case["expected_recommendation"]
             and len(report.results) == case["executed_agents"]
             and expected_rules <= findings
-            and (not injected or expected_rules <= verification_rules)
+            and (not (injected or scan_miss) or expected_rules <= verification_rules)
         )
         outcomes.append({
             "id": case["id"], "group": case.get("group"), "passed": success,

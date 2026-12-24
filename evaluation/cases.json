@@ -11,5 +11,6 @@
   {"id": "injected-phone-miss", "input": "examples/sensitive.json", "expected_status": "待人工终审", "expected_recommendation": null, "executed_agents": 4, "expected_rules": ["MAT-001"], "inject_miss": "material", "group": "injected_miss"},
   {"id": "injected-image-phone-miss", "input": "examples/image_phone.json", "expected_status": "待人工终审", "expected_recommendation": null, "executed_agents": 4, "expected_rules": ["MAT-001"], "inject_miss": "material", "group": "injected_miss"},
   {"id": "injected-image-qr-miss", "input": "examples/image_qr.json", "expected_status": "待人工终审", "expected_recommendation": null, "executed_agents": 4, "expected_rules": ["MAT-002"], "inject_miss": "material", "group": "injected_miss"},
-  {"id": "injected-image-mark-miss", "input": "examples/image_mark.json", "expected_status": "待人工终审", "expected_recommendation": null, "executed_agents": 4, "expected_rules": ["MAT-003"], "inject_miss": "material", "group": "injected_miss"}
+  {"id": "injected-image-mark-miss", "input": "examples/image_mark.json", "expected_status": "待人工终审", "expected_recommendation": null, "executed_agents": 4, "expected_rules": ["MAT-003"], "inject_miss": "material", "group": "injected_miss"},
+  {"id": "injected-initial-ocr-miss", "input": "examples/image_phone.json", "expected_status": "待人工终审", "expected_recommendation": null, "executed_agents": 4, "expected_rules": ["MAT-001"], "inject_scan_miss": "MAT-001", "group": "injected_miss"}
 ]

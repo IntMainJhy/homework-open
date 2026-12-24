@@ -1,4 +1,4 @@
-"""素材 Skill 的图片采集适配层：从本地文件提取共享原始检测证据。"""
+"""素材 Skill 的图片采集适配层：从本地文件独立提取原始检测证据。"""
 
 import hashlib
 import math
@@ -12,9 +12,9 @@ _MAX_IMAGE_BYTES = 20 * 1024 * 1024
 _MAX_PIXELS = 24_000_000
 
 
-def _bounding_box(points) -> list[int]:
-    xs = [max(0, int(round(point[0]))) for point in points]
-    ys = [max(0, int(round(point[1]))) for point in points]
+def _bounding_box(points, width: int, height: int) -> list[int]:
+    xs = [min(width, max(0, int(round(point[0])))) for point in points]
+    ys = [min(height, max(0, int(round(point[1])))) for point in points]
     return [min(xs), min(ys), max(xs), max(ys)]
 
 
@@ -51,7 +51,7 @@ def _provided_evidence(image: dict, image_id: str, image_type: str) -> dict:
         evidence["labels"] = list(labels)
     else:
         evidence["scan_errors"].append("LABEL_RESULT_MISSING")
-    if image.get("scan_status") != "complete":
+    if image.get("scan_status") != "complete" or image.get("scan_errors"):
         evidence["scan_errors"].append("SOURCE_SCAN_INCOMPLETE")
 
     # 原有客户端可提供标准化位置；只保留具备正确结构的坐标。
@@ -119,7 +119,7 @@ class ImageScanner:
                 confidence = 0.0
             end = offset + len(text)
             evidence["ocr_regions"].append({
-                "start": offset, "end": end, "bbox": _bounding_box(box),
+                "start": offset, "end": end, "bbox": _bounding_box(box, evidence["width"], evidence["height"]),
                 "confidence": round(confidence, 4),
             })
             lines.append(text)
@@ -135,11 +135,11 @@ class ImageScanner:
         detector = cv2.QRCodeDetector()
         detected, points = detector.detectMulti(image)
         if detected and points is not None:
-            evidence["qr_boxes"] = [_bounding_box(box) for box in points]
+            evidence["qr_boxes"] = [_bounding_box(box, evidence["width"], evidence["height"]) for box in points]
         else:
             detected, points = detector.detect(image)
             if detected and points is not None:
-                evidence["qr_boxes"] = [_bounding_box(box) for box in points]
+                evidence["qr_boxes"] = [_bounding_box(box, evidence["width"], evidence["height"]) for box in points]
         # 检测轮廓即可命中，避免因二维码无法解码而放行。
         evidence["qr_detected"] = bool(detected)
 

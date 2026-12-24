@@ -38,21 +38,21 @@ def _risk_list(evidence: set[tuple[str, str, str]]) -> list[dict]:
     ]
 
 
-def _invoke(handler, context: dict, rules: dict, timeout: float) -> AgentResult:
+def _bounded_call(call, timeout: float):
     responses = Queue(maxsize=1)
 
     def execute() -> None:
         try:
-            responses.put((handler(context, rules), None))
+            responses.put((call(), None))
         except Exception as error:
             responses.put((None, error))
 
-    # Agent 仅持有独立上下文，超时后其迟到结果不会进入审核报告。
+    # 超时后迟到结果不会进入审核报告。
     Thread(target=execute, daemon=True).start()
     try:
         result, error = responses.get(timeout=timeout)
     except Empty as error:
-        raise TimeoutError("Agent 执行超时") from error
+        raise TimeoutError("执行超时") from error
     if error is not None:
         raise error
     return result
@@ -60,10 +60,12 @@ def _invoke(handler, context: dict, rules: dict, timeout: float) -> AgentResult:
 
 def review(
     product: Product, rule_path: Path, audit: AuditLog, agents: dict | None = None,
-    *, image_root: Path | None = None, agent_timeout: float = 60.0,
+    *, image_root: Path | None = None, agent_timeout: float = 60.0, scan_timeout: float = 120.0,
 ) -> ReviewReport:
     if not math.isfinite(agent_timeout) or agent_timeout <= 0:
         raise ValueError("Agent 超时设置须为正数")
+    if not math.isfinite(scan_timeout) or scan_timeout <= 0:
+        raise ValueError("图片扫描超时设置须为正数")
     run_id = str(uuid4())
     version = None
     digest = None
@@ -97,21 +99,32 @@ def review(
         plan=[{"agent": step.agent, "phase": step.phase, "permissions": step.fields} for step in plan],
     )
 
-    # 图片采集仅负责产生原始 OCR/二维码/标识证据，生成与复核均从同一份证据快照取数据。
+    # 初审与复核分别采集证据，原始图片来源与规则版本在整个流程中保持一致。
     fields = {field for step in plan for field in step.fields}
     source = {field: deepcopy(getattr(product, field)) for field in fields}
+    raw_images = source["images"]
+    root = image_root or Path.cwd()
+
+    def collect(phase: str) -> list[dict]:
+        images = _bounded_call(
+            lambda: prepare_images(deepcopy(raw_images), deepcopy(snapshot), root), scan_timeout
+        )
+        audit.record(
+            run_id, "input_prepared" if phase == "material_gate" else "verification_input_prepared",
+            phase=phase, rule_version=version, rule_digest=digest,
+            images=[
+                {key: image.get(key) for key in ("image_id", "image_type", "source", "image_sha256", "scan_status", "scan_errors")}
+                for image in images
+            ],
+        )
+        return images
+
     try:
-        source["images"] = prepare_images(source["images"], snapshot, image_root or Path.cwd())
+        source["images"] = collect("material_gate")
     except Exception as error:
-        audit.record(run_id, "input_error", error_type=type(error).__name__, rule_version=version, rule_digest=digest)
-        return finish(None, "待复核", "图片检测准备失败，需要补充素材")
-    audit.record(
-        run_id, "input_prepared", rule_version=version, rule_digest=digest,
-        images=[
-            {key: image.get(key) for key in ("image_id", "image_type", "source", "image_sha256", "scan_status", "scan_errors")}
-            for image in source["images"]
-        ],
-    )
+        audit.record(run_id, "input_error", phase="material_gate", error_type=type(error).__name__, rule_version=version, rule_digest=digest)
+        reason = "素材检测超时，需要人工复核" if isinstance(error, TimeoutError) else "图片检测准备失败，需要补充素材"
+        return finish(None, "待复核", reason)
 
     for step in plan:
         if step.phase == "verification":
@@ -119,10 +132,22 @@ def review(
                 run_id, "draft_generated", rule_version=version, rule_digest=digest,
                 results=[result.to_dict() for result in results],
             )
+            try:
+                verification_images = collect("verification")
+            except Exception as error:
+                audit.record(run_id, "input_error", phase="verification", error_type=type(error).__name__, rule_version=version, rule_digest=digest)
+                return finish(None, "待人工终审", "独立素材采集失败或超时，请人工核查原始素材")
+            initial_identity = [(image.get("image_id"), image.get("image_sha256")) for image in source["images"]]
+            verification_identity = [(image.get("image_id"), image.get("image_sha256")) for image in verification_images]
+            if initial_identity != verification_identity:
+                audit.record(run_id, "input_changed", phase="verification", rule_version=version, rule_digest=digest)
+                return finish(None, "待人工终审", "初审与复核的图片内容发生变化，请核对原始素材后重新审核")
+            source["images"] = verification_images
 
         context = {field: deepcopy(source[field]) for field in step.fields}
         contract = Delegation(step.goal, context, step.fields, "AgentResult", step.completion, step.failure)
         attempted.add(step.agent)
+        operation = "contract_validation"
         try:
             validate_contract(contract, step.fields)
             audit.record(
@@ -131,14 +156,17 @@ def review(
                 expected_output=contract.expected_output, completion_criteria=contract.completion_criteria,
                 failure_behavior=contract.failure_behavior,
             )
-            result = _invoke(handlers[step.agent], context, deepcopy(rules), agent_timeout)
-            result = validate_result(result, step.agent, step.fields, step.rule_prefixes)
+            operation = "agent_execution"
+            result = _bounded_call(lambda: handlers[step.agent](deepcopy(context), deepcopy(rules)), agent_timeout)
+            operation = "output_validation"
+            result = validate_result(result, step.agent, step.fields, step.rule_prefixes, context=context, rules=rules)
             if step.agent == "material" and result.decision is Decision.MODIFY:
                 raise ValueError("素材门禁必须给出通过、驳回或待复核")
         except Exception as error:
             audit.record(
                 run_id, "agent_error", agent=step.agent, phase=step.phase, error_type=type(error).__name__,
-                rule_version=version, rule_digest=digest,
+                operation=operation, rule_version=version, rule_digest=digest,
+                detail=str(error) if operation != "agent_execution" else None,
             )
             status = "待人工终审" if step.phase == "verification" else "待复核"
             failure = "执行超时" if isinstance(error, TimeoutError) else "执行或契约校验失败"

@@ -18,6 +18,7 @@ def main() -> None:
     parser.add_argument("--rules", type=Path, default=Path("rules/v2.json"), help="指定版本的规则文件")
     parser.add_argument("--audit", type=Path, default=Path("var/audit.jsonl"), help="审计日志路径")
     parser.add_argument("--agent-timeout", type=float, default=60.0, help="每个 Agent 执行时间上限（秒）")
+    parser.add_argument("--scan-timeout", type=float, default=120.0, help="每轮独立图片扫描等待上限（秒）")
     parser.add_argument("--reviewer", help="人工审核人标识")
     parser.add_argument("--decision", choices=("通过", "驳回", "要求修改"), help="人工终审决定")
     parser.add_argument("--reason", help="人工终审理由")
@@ -34,7 +35,7 @@ def main() -> None:
             product = Product.from_dict(json.loads(args.input.read_text(encoding="utf-8")))
             report = review(
                 product, args.rules, audit, image_root=args.input.resolve().parent,
-                agent_timeout=args.agent_timeout,
+                agent_timeout=args.agent_timeout, scan_timeout=args.scan_timeout,
             )
             output = report.to_dict()
     except (OSError, ValueError, TypeError) as error:

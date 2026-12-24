@@ -39,7 +39,7 @@ def load_rules(path: Path) -> dict:
             raise ValueError(f"规则文件缺少 {key}")
 
     material = rules["material"]
-    if not isinstance(material, dict) or not _strings(material.get("forbidden_labels")):
+    if not isinstance(material, dict) or not _strings(material.get("forbidden_labels")) or not material["forbidden_labels"]:
         raise ValueError("素材标识规则格式无效")
     confidence = material.get("ocr_min_confidence", 0.65)
     if not _number(confidence) or not 0 <= confidence <= 1:
