@@ -1,0 +1,11 @@
+{
+  "product_id": "CAT-DEMO-004",
+  "title": "陶瓷收纳罐",
+  "description": "合成样例：类目使用同义词居家，属性与价格均满足规则。",
+  "category": "居家",
+  "attributes": {"材质": "陶瓷", "尺寸": "40×40cm"},
+  "price": 88.0,
+  "images": [
+    {"image_id": "main", "ocr_text": "陶瓷收纳罐", "qr_detected": false, "labels": [], "scan_status": "complete"}
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "version": "3.0.0",
+  "material": {
+    "forbidden_labels": ["违禁标识", "DEMO BLOCKED"],
+    "ocr_min_confidence": 0.65,
+    "label_templates": [
+      {"label": "违禁标识", "path": "templates/demo_prohibited.png", "threshold": 0.92}
+    ]
+  },
+  "copy_terms": [
+    {"id": "COPY-001", "text": "全网第一", "message": "极限词，需修改并核对宣传依据"},
+    {"id": "COPY-002", "text": "百分百有效", "message": "绝对效果承诺，需复核"},
+    {"id": "COPY-003", "text": "包治百病", "message": "医疗功效宣称，需复核"},
+    {"id": "COPY-004", "text": "国家级", "message": "极限词或资质宣称，需核对语境"}
+  ],
+  "categories": {
+    "家居": {
+      "required_attributes": ["材质", "尺寸"],
+      "price_min": 1,
+      "price_max": 10000,
+      "synonyms": ["居家", "家用", "家具"],
+      "known_attributes": ["材质", "尺寸", "风格", "颜色", "品牌"],
+      "attribute_specs": {
+        "材质": {"type": "string"},
+        "尺寸": {"type": "string", "require_digit": true}
+      }
+    },
+    "服饰": {
+      "required_attributes": ["尺码", "面料"],
+      "price_min": 1,
+      "price_max": 20000,
+      "synonyms": ["服装", "衣服", "鞋服"],
+      "known_attributes": ["尺码", "面料", "颜色", "品牌", "季节"],
+      "attribute_specs": {
+        "尺码": {"type": "string", "allowed": ["XS", "S", "M", "L", "XL", "XXL", "均码"]},
+        "面料": {"type": "string"}
+      }
+    },
+    "食品": {
+      "required_attributes": ["净含量", "保质期"],
+      "price_min": 0.1,
+      "price_max": 5000,
+      "synonyms": ["食材", "零食", "食品饮料"],
+      "known_attributes": ["净含量", "保质期", "产地", "储存方式", "品牌"],
+      "attribute_specs": {
+        "净含量": {"type": "string", "require_digit": true},
+        "保质期": {"type": "string", "require_digit": true}
+      }
+    }
+  }
+}
