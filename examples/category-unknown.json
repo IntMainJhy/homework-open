@@ -1,0 +1,11 @@
+{
+  "product_id": "CAT-DEMO-001",
+  "title": "无线蓝牙耳机",
+  "description": "合成样例：类目填写为教学目录之外的数码，需商家确认类目。",
+  "category": "数码",
+  "attributes": {"蓝牙版本": "5.3"},
+  "price": 199.0,
+  "images": [
+    {"image_id": "main", "ocr_text": "蓝牙耳机", "qr_detected": false, "labels": [], "scan_status": "complete"}
+  ]
+}
