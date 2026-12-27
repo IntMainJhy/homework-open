@@ -1,0 +1,61 @@
+{
+  "rule_version": "2.0.0",
+  "note": "课堂合成资料上的独立复核结论示例。复核只读取 images、title、description 与同版本规则。",
+  "cases": [
+    {
+      "id": "normal-agreement",
+      "input": "examples/pass.json",
+      "decision": "通过",
+      "reason": "独立复核已检查 1 张图片及标题、详情，当前规则未发现素材或文案风险",
+      "findings": []
+    },
+    {
+      "id": "missed-copy-violation",
+      "input": "examples/modify.json",
+      "inject_miss": "copy",
+      "decision": "修改",
+      "findings": [{"rule_id": "COPY-001", "location": "title:0", "matched": "全网第一"}]
+    },
+    {
+      "id": "missed-phone",
+      "input": "examples/sensitive.json",
+      "inject_miss": "material",
+      "decision": "驳回",
+      "findings": [{"rule_id": "MAT-001", "location": "images[0].ocr_text:5", "matched": "138****0000"}]
+    },
+    {
+      "id": "missed-qr",
+      "input": "examples/verifier_qr.json",
+      "inject_miss": "material",
+      "decision": "驳回",
+      "findings": [{"rule_id": "MAT-002", "location": "images[0].qr_detected", "matched": "二维码"}]
+    },
+    {
+      "id": "missed-logo",
+      "input": "examples/verifier_label.json",
+      "inject_miss": "material",
+      "decision": "驳回",
+      "findings": [{"rule_id": "MAT-003", "location": "images[0].labels", "matched": "违禁标识"}]
+    },
+    {
+      "id": "phone-linebreak-fullwidth",
+      "input": "examples/verifier_phone_linebreak.json",
+      "inject_miss": "material",
+      "decision": "驳回",
+      "findings": [{"rule_id": "MAT-001", "location": "images[0].ocr_text:5", "matched": "138****0000"}]
+    },
+    {
+      "id": "description-copy",
+      "input": "examples/verifier_copy_description.json",
+      "inject_miss": "copy",
+      "decision": "修改",
+      "findings": [{"rule_id": "COPY-003", "location": "description:9", "matched": "包治百病"}]
+    },
+    {
+      "id": "incomplete-scan",
+      "direct_context": "examples/verifier_incomplete.json",
+      "decision": "待复核",
+      "findings": []
+    }
+  ]
+}

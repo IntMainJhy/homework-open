@@ -1,0 +1,17 @@
+{
+  "product_id": "VER-PHONE-001",
+  "title": "简约陶瓷马克杯",
+  "description": "适合日常饮水，容量 350mL。",
+  "category": "家居",
+  "attributes": {"材质": "陶瓷", "尺寸": "10cm"},
+  "price": 39.9,
+  "images": [
+    {
+      "image_id": "detail-1",
+      "ocr_text": "售后电话\n１３８\n００００\n００００",
+      "qr_detected": false,
+      "labels": [],
+      "scan_status": "complete"
+    }
+  ]
+}
