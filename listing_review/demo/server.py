@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -11,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from listing_review.demo.products import MAX_REQUEST_BYTES, ProductStore
-from listing_review.rules import load_rules
+from listing_review.rules import load_rules, load_snapshot
 from listing_review.skills.audit import AuditLog
 
 
@@ -20,6 +21,7 @@ STATIC = Path(__file__).resolve().parent / "static"
 DEFAULT_AUDIT = ROOT / "var" / "demo" / "audit.jsonl"
 DEFAULT_RULES = ROOT / "rules" / "v2.json"
 MATERIALS = {"clean.png", "phone.png", "qr.png", "forbidden.png"}
+RUN_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
 @dataclass(frozen=True)
@@ -76,6 +78,46 @@ class DemoRunner:
         self.audit = AuditLog(audit_path.resolve())
         self.rule_path = rule_path.resolve()
         self.products = ProductStore(self.audit.path.parent / (self.audit.path.stem + "-products"), self.audit)
+
+    def rule_versions(self) -> list[dict]:
+        """列出仓库内可用的规则版本及其内容指纹，供版本回溯演示。"""
+        versions = []
+        for path in sorted((ROOT / "rules").glob("*.json")):
+            try:
+                snapshot = load_snapshot(path)
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            versions.append({
+                "file": path.name, "version": snapshot.rules["version"],
+                "digest": snapshot.digest, "active": path.resolve() == self.rule_path,
+            })
+        return versions
+
+    def run_human_review(self, run_id: str, data: dict) -> dict:
+        """对教学样例等无商品记录的运行登记人工终审。"""
+        if not RUN_ID.fullmatch(run_id):
+            raise ValueError("运行编号格式无效")
+        reviewer = data.get("reviewer")
+        reason = data.get("reason")
+        decision = data.get("decision")
+        if not isinstance(reviewer, str) or not reviewer.strip() or len(reviewer) > 100:
+            raise ValueError("请填写审核人（最多 100 字）")
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 1000:
+            raise ValueError("请填写终审理由（最多 1000 字）")
+        if decision not in ("通过", "驳回", "要求修改"):
+            raise ValueError("请选择人工终审决定")
+        events = self.audit.read_run(run_id)
+        if any(event["event"] == "human_review" for event in events):
+            raise ValueError("本次审核已登记人工决定")
+        final = next((event for event in reversed(events) if event["event"] == "final"), None)
+        if final is None:
+            raise ValueError("审核运行尚未完成")
+        if decision == "通过" and final["report"]["status"] != "待人工终审":
+            raise ValueError("当前资料需要整改或补充证据，重新提交后方可人工通过")
+        self.audit.record_human_review(run_id, reviewer.strip(), decision, reason.strip())
+        events = self.audit.read_run(run_id)
+        human = next((event for event in reversed(events) if event["event"] == "human_review"), None)
+        return {"run_id": run_id, "report": final["report"], "events": events, "human_review": human}
 
     def run_case(self, identifier: str) -> dict:
         case = CASE_MAP.get(identifier)
@@ -186,6 +228,9 @@ class DemoHandler(BaseHTTPRequestHandler):
             except (OSError, ValueError, KeyError):
                 self._send_json({"error": "无法读取规则文件"}, 500)
             return
+        if path == "/api/rules":
+            self._product_response(self.server.runner.rule_versions)
+            return
         if path == "/api/products":
             self._product_response(self.server.runner.products.list_products)
             return
@@ -224,7 +269,9 @@ class DemoHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         parts = path.split("/")
         human = len(parts) == 5 and parts[1:3] == ["api", "products"] and parts[4] == "human-review"
-        if path not in ("/api/run", "/api/products") and not human:
+        resubmit = len(parts) == 5 and parts[1:3] == ["api", "products"] and parts[4] == "resubmit"
+        run_human = len(parts) == 5 and parts[1:3] == ["api", "runs"] and parts[4] == "human-review"
+        if path not in ("/api/run", "/api/products") and not (human or resubmit or run_human):
             self.send_error(404)
             return
         if self.headers.get_content_type() != "application/json":
@@ -232,7 +279,7 @@ class DemoHandler(BaseHTTPRequestHandler):
             return
         try:
             size = int(self.headers.get("Content-Length", 0))
-            limit = MAX_REQUEST_BYTES if path == "/api/products" else 8192
+            limit = MAX_REQUEST_BYTES if path == "/api/products" or resubmit else 8192
             if not 1 <= size <= limit:
                 raise ValueError("请求参数格式或大小有误")
             payload = json.loads(self.rfile.read(size))
@@ -245,11 +292,24 @@ class DemoHandler(BaseHTTPRequestHandler):
         runner = self.server.runner
         if path == "/api/products":
             self._product_response(lambda: runner.products.submit(payload, runner.run_input), 201)
+        elif resubmit:
+            self._product_response(lambda: runner.products.resubmit(parts[3], payload, runner.run_input), 201)
         elif human:
             self._product_response(lambda: runner.products.human_review(parts[3], payload))
+        elif run_human:
+            self._run_response(lambda: runner.run_human_review(parts[3], payload))
         else:
             identifier = payload.get("case")
             if not isinstance(identifier, str) or identifier not in CASE_MAP:
                 self._send_json({"error": "请选择有效的演示样例"}, 400)
                 return
             self._product_response(lambda: runner.run_case(identifier))
+
+    def _run_response(self, operation) -> None:
+        try:
+            self._send_json(operation())
+        except ValueError as error:
+            message = str(error)
+            self._send_json({"error": message}, 404 if "未找到对应审核运行" in message else 400)
+        except OSError as error:
+            self._send_json({"error": f"审计日志读取失败：{error}"}, 500)

@@ -142,4 +142,6 @@ docs/                 # 接口、规则治理、验收操作和组长交付说�
 
 - [协作接口与四项验收说明](docs/development.md)
 - [组长负责模块及验收结果](docs/leader-delivery.md)
+- [演示说明与操作流程](docs/demo-guide.md)
+- [端到端验收结果](docs/acceptance-report.md)
 - [第二组成员开发任务书（Word）](docs/第二组商品上架资料审核开发任务书.docx)

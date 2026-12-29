@@ -30,10 +30,16 @@ let selected = null;
 let busy = false;
 let records = [];
 let config = { categories: {} };
+let ruleVersions = [];
 let reviewMode = "products";
 let filter = "all";
+let queueFilter = "all";
+let queueQuery = "";
 let uploads = [];
 let currentRecord = null;
+let caseRun = null;
+let humanTarget = null;
+let resubmitFrom = null;
 let selectionVersion = 0;
 let toastTimer;
 
@@ -65,6 +71,13 @@ function toast(message) {
   element.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { element.hidden = true; }, 4000);
+}
+
+const HUMAN_STATUS = { "通过": "人工通过", "驳回": "人工驳回", "要求修改": "待商家修改" };
+
+// 与后端 ProductStore.status 保持一致：登记终审后以人工决定为准。
+function humanStatus(report, human) {
+  return human ? HUMAN_STATUS[human.decision] : report.status;
 }
 
 function statusTone(status) {
@@ -104,8 +117,19 @@ function agentName(id) {
   return agents.find(([agent]) => agent === id)?.[1] || id;
 }
 
+function queueMatches(record) {
+  const product = record.product;
+  const haystack = `${product.title} ${product.category} ${record.report.run_id}`.toLowerCase();
+  if (queueQuery && !haystack.includes(queueQuery)) return false;
+  if (queueFilter === "pending") return record.status === "待人工终审";
+  if (queueFilter === "risk") return ["审核已拦截", "待复核", "待商家修改", "人工驳回"].includes(record.status);
+  if (queueFilter === "done") return record.status === "人工通过";
+  return true;
+}
+
 function renderCaseList() {
-  const items = reviewMode === "cases" ? cases : records;
+  const items = reviewMode === "cases" ? cases : records.filter(queueMatches);
+  $("#queueFilters").hidden = reviewMode === "cases";
   $("#caseList").innerHTML = items.length ? items.map(item => {
     const active = item.id === selected?.id;
     const name = reviewMode === "cases" ? item.title : item.product.title;
@@ -113,10 +137,29 @@ function renderCaseList() {
        aria-pressed="${active}" ${busy ? "disabled" : ""}>
        <span title="${escapeHtml(name)}">${escapeHtml(name)}</span>
        ${reviewMode === "products" ? `<small>${escapeHtml(item.status)}</small>` : ""}</button>`;
-  }).join("") : '<p class="empty">暂无提交记录，先提交一件商品。</p>';
+  }).join("") : `<p class="empty">${reviewMode === "cases" ? "暂无教学样例" : "没有符合筛选条件的审核记录。"}</p>`;
 }
 
-function renderProduct() {
+function layoutBoxes(frame) {
+  const image = frame.querySelector("img");
+  const apply = () => {
+    const width = image.naturalWidth;
+    const height = image.naturalHeight;
+    if (!width || !height) return;
+    frame.querySelectorAll(".bbox").forEach(box => {
+      const [x1, y1, x2, y2] = box.dataset.bbox.split(",").map(Number);
+      box.style.left = `${(x1 / width) * 100}%`;
+      box.style.top = `${(y1 / height) * 100}%`;
+      box.style.width = `${((x2 - x1) / width) * 100}%`;
+      box.style.height = `${((y2 - y1) / height) * 100}%`;
+      box.hidden = false;
+    });
+  };
+  if (image.complete && image.naturalWidth) apply();
+  else image.addEventListener("load", apply, { once: true });
+}
+
+function renderProduct(findings = []) {
   const product = selected.product;
   $("#reviewProductTitle").textContent = product.title;
   $("#caseDescription").textContent = selected.description || `提交编号 ${selected.id.slice(0, 8)} · ${product.category}`;
@@ -134,17 +177,27 @@ function renderProduct() {
   const fieldRows = fields.map(([key, value]) => `
     <div class="field"><dt>${escapeHtml(key)}</dt><dd>${escapeHtml(value)}</dd></div>
   `).join("");
+  const boxesByImage = new Map();
+  findings.forEach((finding, index) => {
+    if (!finding.image_id || !Array.isArray(finding.bbox)) return;
+    if (!boxesByImage.has(finding.image_id)) boxesByImage.set(finding.image_id, []);
+    boxesByImage.get(finding.image_id).push({ ...finding, index });
+  });
   const photos = product.images.map(image => {
+    const boxes = boxesByImage.get(image.image_id) || [];
     const preview = image.url
-      ? `<img src="${escapeHtml(image.url)}" alt="${escapeHtml(image.image_id)}">`
+      ? `<div class="photo-frame"><img src="${escapeHtml(image.url)}" alt="${escapeHtml(image.image_id)}">${boxes.map(box => `
+          <span class="bbox" data-finding="${box.index}" data-bbox="${escapeHtml(box.bbox.join(","))}"
+            title="${escapeHtml(box.rule_id)} · ${escapeHtml(box.matched)}" hidden></span>`).join("")}</div>`
       : `<div class="none">${escapeHtml(image.ocr_text || "暂无可显示图片")}</div>`;
     return `
       <div class="photo">
         ${preview}
-        <div class="caption">${escapeHtml(image.image_id || "素材")}</div>
+        <div class="caption">${escapeHtml(image.image_id || "素材")}${boxes.length ? ` · ${boxes.length} 处风险` : ""}</div>
       </div>`;
   }).join("");
   $("#product").innerHTML = `<dl class="fields">${fieldRows}</dl><div class="images">${photos}</div>`;
+  $("#product").querySelectorAll(".photo-frame").forEach(layoutBoxes);
 }
 
 function stageTone(decision) {
@@ -202,6 +255,8 @@ function clearResult() {
   $("#findingCount").textContent = "—";
   $("#logs").innerHTML = '<p class="empty">运行后可查看完整审计轨迹。</p>';
   $("#raw").textContent = "暂无运行数据";
+  $("#historyPanel").hidden = true;
+  renderProduct();
 }
 
 function renderDecision(data) {
@@ -218,28 +273,34 @@ function renderDecision(data) {
   const evaluation = data.evaluation
     ? `<br>评估 ${data.evaluation.passed ? "符合预期" : "待检查"}`
     : "";
+  const digest = report.rule_digest ? `<br>规则指纹 <span class="mono" title="${escapeHtml(report.rule_digest)}">${escapeHtml(report.rule_digest.slice(0, 12))}…</span>` : "";
   $("#meta").innerHTML = `
     <strong>预审：${escapeHtml(final ? (report.recommendation || report.status) : report.status)}</strong><br>
-    规则版本 <span class="mono">${escapeHtml(report.rule_version || "—")}</span><br>
+    规则版本 <span class="mono">${escapeHtml(report.rule_version || "—")}</span>${digest}<br>
     耗时 <span class="mono">${(data.elapsed_ms / 1000).toFixed(2)} s</span><br>
     <span title="${escapeHtml(report.run_id)}" class="mono">${escapeHtml(report.run_id.slice(0, 8))}…</span>
     ${evaluation}`;
 }
 
-function renderFindings(results) {
-  const findings = results.flatMap(result =>
+function collectFindings(results = []) {
+  return results.flatMap(result =>
     result.findings.map(finding => ({ ...finding, agent: result.agent }))
   );
+}
+
+function renderFindings(results) {
+  const findings = collectFindings(results);
   $("#findingCount").textContent = findings.length + " 条证据";
   if (!findings.length) {
     $("#findings").innerHTML = '<p class="empty">当前结果没有已确认的风险命中。</p>';
     return;
   }
-  $("#findings").innerHTML = findings.map(finding => {
+  $("#findings").innerHTML = findings.map((finding, index) => {
     const imageLabel = finding.image_id ? " · " + escapeHtml(finding.image_id) : "";
     const coordinates = finding.bbox ? " · 像素框 [" + escapeHtml(finding.bbox.join(", ")) + "]" : "";
+    const located = finding.image_id && Array.isArray(finding.bbox);
     return `
-      <div class="hit">
+      <div class="hit" data-finding="${index}" ${located ? 'tabindex="0" role="button"' : ""}>
         <div class="hit-top">
           <strong>${escapeHtml(finding.matched)}</strong>
           <span class="badge">${escapeHtml(finding.rule_id)}</span>
@@ -293,6 +354,7 @@ function showResult(data) {
   renderStages(data.report.results, data.events);
   renderFindings(data.report.results);
   renderLogs(data.events);
+  renderProduct(collectFindings(data.report.results));
   $("#raw").textContent = JSON.stringify(data.report, null, 2);
 }
 
@@ -301,17 +363,32 @@ function showReviewDetail(visible) {
   $("#reviewDetail").hidden = !visible;
 }
 
-function renderHuman(record) {
-  $("#humanPanel").hidden = !record;
-  if (!record) return;
-  $("#humanResult").hidden = !record.human_review;
-  $("#humanForm").hidden = Boolean(record.human_review);
+function renderHistory(record) {
+  const history = record?.history || [];
+  $("#historyPanel").hidden = history.length < 2;
+  if (history.length < 2) return;
+  $("#historyCount").textContent = history.length + " 次提交";
+  $("#history").innerHTML = history.map((item, index) => `
+    <div class="history-row ${index === 0 ? "current" : ""}">
+      <span class="mono">${escapeHtml(item.run_id.slice(0, 8))}…</span>
+      <span>${escapeHtml(item.status)}</span>
+      <span class="mono">${escapeHtml(new Date(item.submitted_at).toLocaleString("zh-CN"))}</span>
+      ${index === 0 ? "<strong>当前</strong>" : `<a href="#review/${escapeHtml(item.id)}">查看</a>`}
+    </div>`).join("");
+}
+
+function renderHuman(target) {
+  humanTarget = target;
+  $("#humanPanel").hidden = !target;
+  if (!target) return;
+  $("#humanResult").hidden = !target.human_review;
+  $("#humanForm").hidden = Boolean(target.human_review);
   $("#humanForm").reset();
   setError("#humanError");
-  $("#humanDecision").querySelector('option[value="通过"]').disabled = record.report.status !== "待人工终审";
-  if (record.human_review) {
-    const human = record.human_review;
-    $("#humanResult").innerHTML = `<span class="status-label" data-tone="${statusTone(record.status)}">${escapeHtml(record.status)}</span>
+  $("#humanDecision").querySelector('option[value="通过"]').disabled = target.report.status !== "待人工终审";
+  if (target.human_review) {
+    const human = target.human_review;
+    $("#humanResult").innerHTML = `<span class="status-label" data-tone="${statusTone(target.status)}">${escapeHtml(target.status)}</span>
       <p style="margin-top:10px"><strong>${escapeHtml(human.reviewer)}</strong> · ${escapeHtml(human.decision)}</p>
       <p>${escapeHtml(human.reason)}</p>`;
   }
@@ -320,13 +397,18 @@ function renderHuman(record) {
 function showRecord(record) {
   currentRecord = record;
   selected = record;
+  caseRun = null;
   reviewMode = "products";
   renderMode();
   showReviewDetail(true);
   $("#run").hidden = true;
-  renderProduct();
+  $("#resubmit").hidden = false;
   showResult(record);
-  renderHuman(record);
+  renderHistory(record);
+  renderHuman({
+    url: `/api/products/${record.id}/human-review`,
+    report: record.report, human_review: record.human_review, status: record.status,
+  });
 }
 
 function renderMode() {
@@ -353,12 +435,13 @@ function selectCase(identifier) {
   if (!item) return;
   selected = item;
   currentRecord = null;
+  caseRun = null;
   renderMode();
   showReviewDetail(true);
   $("#run").hidden = false;
   $("#run").disabled = false;
+  $("#resubmit").hidden = true;
   renderHuman(null);
-  renderProduct();
   clearResult();
 }
 
@@ -379,11 +462,17 @@ async function run() {
   $("#run").textContent = "审核中…";
   renderCaseList();
   clearResult();
+  renderHuman(null);
   $("#recommendation").textContent = "正在执行审核";
   $("#reason").textContent = "正在运行图片检测与 Agent 调度，请稍候。";
   try {
     const data = await api("/api/run", { case: selected.id });
-    showResult(data);
+    caseRun = { ...data, status: data.report.status };
+    showResult(caseRun);
+    renderHuman({
+      url: `/api/runs/${data.report.run_id}/human-review`,
+      report: data.report, human_review: null, status: caseRun.status,
+    });
   } catch (error) {
     $("#decision").dataset.tone = "red";
     $("#recommendation").textContent = "运行失败";
@@ -393,7 +482,8 @@ async function run() {
     $("#run").disabled = false;
     $("#run").textContent = "运行审核";
     renderCaseList();
-    if (location.hash.startsWith("#review/")) route();
+    // 样例运行只写审计日志，不改动提交记录；刷新列表与统计即可，不能按残留路由切回提交记录。
+    refreshRecords().catch(() => {});
   }
 }
 
@@ -411,19 +501,65 @@ $("#run").addEventListener("click", run);
 $("#tryCases").addEventListener("click", () => switchMode("cases"));
 document.querySelectorAll("[data-mode]").forEach(button => button.addEventListener("click", () => switchMode(button.dataset.mode)));
 
+$("#queueSearch").addEventListener("input", event => {
+  queueQuery = event.target.value.trim().toLowerCase();
+  renderCaseList();
+});
+document.querySelectorAll("[data-queue-filter]").forEach(button => button.addEventListener("click", () => {
+  queueFilter = button.dataset.queueFilter;
+  document.querySelectorAll("[data-queue-filter]").forEach(item => {
+    item.classList.toggle("active", item === button);
+    item.setAttribute("aria-pressed", String(item === button));
+  });
+  renderCaseList();
+}));
+
+function highlightFinding(index) {
+  document.querySelectorAll("#product .bbox").forEach(box => box.classList.toggle("active", box.dataset.finding === String(index)));
+  document.querySelectorAll("#findings .hit").forEach(hit => hit.classList.toggle("active", hit.dataset.finding === String(index)));
+  const box = $(`#product .bbox[data-finding="${index}"]`);
+  if (box) box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+$("#findings").addEventListener("click", event => {
+  const hit = event.target.closest("[data-finding]");
+  if (hit) highlightFinding(hit.dataset.finding);
+});
+$("#findings").addEventListener("keydown", event => {
+  const hit = event.target.closest("[data-finding]");
+  if (hit && (event.key === "Enter" || event.key === " ")) {
+    event.preventDefault();
+    highlightFinding(hit.dataset.finding);
+  }
+});
+$("#product").addEventListener("click", event => {
+  const box = event.target.closest(".bbox");
+  if (box) highlightFinding(box.dataset.finding);
+});
+
 $("#humanForm").addEventListener("submit", async event => {
   event.preventDefault();
-  if (!currentRecord) return;
-  const id = currentRecord.id;
+  if (!humanTarget) return;
+  const target = humanTarget;
   const button = $("#humanButton");
   button.disabled = true;
   setError("#humanError");
   try {
-    const result = await api(`/api/products/${id}/human-review`, {
+    const result = await api(target.url, {
       reviewer: $("#reviewer").value, decision: $("#humanDecision").value, reason: $("#humanReason").value
     });
-    upsertRecord(result);
-    if (currentRecord?.id === id) showRecord(result);
+    if (target.url.startsWith("/api/products/")) {
+      upsertRecord(result);
+      if (currentRecord?.id === result.id) showRecord(result);
+    } else {
+      caseRun = {
+        ...caseRun, report: result.report, events: result.events,
+        human_review: result.human_review,
+        status: humanStatus(result.report, result.human_review),
+      };
+      showResult(caseRun);
+      renderHuman({ ...target, human_review: result.human_review, status: caseRun.status });
+    }
     toast("人工终审决定已登记");
   } catch (error) {
     setError("#humanError", error.message);
@@ -529,10 +665,49 @@ function encodeFile(file) {
   });
 }
 
+function setResubmit(record) {
+  resubmitFrom = record ? record.id : null;
+  $("#resubmitBanner").hidden = !record;
+  if (record) {
+    $("#resubmitText").textContent = `基于「${record.product.title}」整改后重新提交，未重新上传的图片将沿用原记录。`;
+  }
+  $("#submitButton").textContent = record ? "整改重提并重新审核" : "提交并开始审核";
+  $("#headerSubmit").textContent = record ? "整改重提" : "提交审核";
+}
+
+function startResubmit() {
+  if (!currentRecord) return;
+  const product = currentRecord.product;
+  $("#title").value = product.title;
+  $("#description").value = product.description;
+  $("#price").value = product.price ?? "";
+  const select = $("#category");
+  if (![...select.options].some(option => option.value === product.category)) {
+    select.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(product.category)}">${escapeHtml(product.category)}</option>`);
+  }
+  select.value = product.category;
+  renderAttributes(product.attributes || {});
+  resetUploads();
+  setError("#submitError");
+  setError("#imageError");
+  setResubmit(currentRecord);
+  updatePreview();
+  location.hash = "submit";
+  toast("已载入原商品资料，修改后提交即可重提");
+}
+
+$("#resubmit").addEventListener("click", startResubmit);
+$("#cancelResubmit").addEventListener("click", () => {
+  setResubmit(null);
+  $("#submitForm").reset();
+  renderAttributes();
+  resetUploads();
+});
+
 $("#submitForm").addEventListener("submit", async event => {
   event.preventDefault();
   setError("#submitError");
-  if (!uploads.length) { setError("#imageError", "请至少上传一张商品图片"); return; }
+  if (!uploads.length && !resubmitFrom) { setError("#imageError", "请至少上传一张商品图片"); return; }
   const button = $("#submitButton");
   if (button.disabled) return;
   button.disabled = true;
@@ -546,14 +721,16 @@ $("#submitForm").addEventListener("submit", async event => {
     const attributes = Object.fromEntries([...document.querySelectorAll("[data-attribute]")].map(input => [input.dataset.attribute, input.value.trim()]));
     const payload = {
       title: $("#title").value, description: $("#description").value, category: $("#category").value,
-      price: Number($("#price").value), attributes, images: await Promise.all(uploads.map(item => encodeFile(item.file)))
+      price: Number($("#price").value), attributes
     };
-    const result = await api("/api/products", payload);
+    if (uploads.length) payload.images = await Promise.all(uploads.map(item => encodeFile(item.file)));
+    const result = await api(resubmitFrom ? `/api/products/${resubmitFrom}/resubmit` : "/api/products", payload);
     upsertRecord(result);
     $("#submitForm").reset();
     renderAttributes();
     resetUploads();
-    toast("商品已提交，智能审核完成");
+    setResubmit(null);
+    toast(resubmitFrom ? "整改重提已完成，生成新的审核记录" : "商品已提交，智能审核完成");
     location.hash = `review/${result.id}`;
   } catch (error) { setError("#submitError", error.message); }
   finally {
@@ -636,8 +813,11 @@ window.addEventListener("hashchange", route);
 async function initialize() {
   route();
   try {
-    [cases, config] = await Promise.all([api("/api/cases"), api("/api/config")]);
+    [cases, config, ruleVersions] = await Promise.all([api("/api/cases"), api("/api/config"), api("/api/rules")]);
     $("#category").insertAdjacentHTML("beforeend", Object.keys(config.categories).map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join(""));
+    $("#ruleVersions").innerHTML = "可用规则版本：" + ruleVersions.map(item =>
+      `<span class="mono${item.active ? " active" : ""}" title="${escapeHtml(item.digest)}">${escapeHtml(item.version)}（${escapeHtml(item.file)}）${item.active ? " · 当前" : ""}</span>`
+    ).join(" ");
     await refreshRecords();
     if (reviewMode === "cases" && !selected) switchMode("cases");
   } catch (error) { toast(error.message); }
