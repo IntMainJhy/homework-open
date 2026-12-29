@@ -1,0 +1,11 @@
+{
+  "product_id": "CAT-DEMO-003",
+  "title": "坚果混合装",
+  "description": "合成样例：属性齐全但价格明显超出食品教学区间。",
+  "category": "食品",
+  "attributes": {"净含量": "500g", "保质期": "12个月"},
+  "price": 99999.0,
+  "images": [
+    {"image_id": "main", "ocr_text": "坚果混合装", "qr_detected": false, "labels": [], "scan_status": "complete"}
+  ]
+}

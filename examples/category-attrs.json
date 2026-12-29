@@ -1,0 +1,11 @@
+{
+  "product_id": "CAT-DEMO-002",
+  "title": "纯棉短袖T恤",
+  "description": "合成样例：尺码超出允许清单，并误填了非本类目属性。",
+  "category": "服装",
+  "attributes": {"尺码": "XXXL", "电池容量": "5000mAh"},
+  "price": 129.0,
+  "images": [
+    {"image_id": "main", "ocr_text": "短袖T恤", "qr_detected": false, "labels": [], "scan_status": "complete"}
+  ]
+}
