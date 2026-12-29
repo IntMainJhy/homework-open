@@ -147,11 +147,13 @@ class WorkbenchTests(unittest.TestCase):
         status, versions = self.request("GET", "/api/rules")
         self.assertEqual(status, 200)
         files = {item["file"]: item for item in versions}
-        self.assertEqual(set(files), {"v1.json", "v2.json"})
-        self.assertTrue(files["v2.json"]["active"])
-        self.assertFalse(files["v1.json"]["active"])
+        rule_files = {path.name for path in (ROOT / "rules").glob("*.json")}
+        self.assertEqual(set(files), rule_files)
+        self.assertEqual([item["file"] for item in versions if item["active"]], ["v2.json"])
         for item in versions:
-            self.assertEqual(item["digest"], load_snapshot(ROOT / "rules" / item["file"]).digest)
+            snapshot = load_snapshot(ROOT / "rules" / item["file"])
+            self.assertEqual(item["version"], snapshot.rules["version"])
+            self.assertEqual(item["digest"], snapshot.digest)
 
     def test_teaching_case_supports_human_review(self):
         status, data = self.request("POST", "/api/run", {"case": "modify"})
