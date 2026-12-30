@@ -1,0 +1,11 @@
+{
+  "product_id": "COPY-DEMO-001",
+  "title": "带刻度玻璃水杯",
+  "description": "杯身刻有 100mL 刻度，容量 400mL。",
+  "category": "家居",
+  "attributes": {"材质": "玻璃", "尺寸": "高 12cm"},
+  "price": 35,
+  "images": [
+    {"image_id": "main", "ocr_text": "玻璃水杯", "qr_detected": false, "labels": [], "scan_status": "complete"}
+  ]
+}

@@ -24,7 +24,7 @@ def run(context: dict, rules: dict) -> AgentResult:
         return AgentResult("verifier", Decision.REJECT, findings, reason)
 
     if not complete:
-        reason = "复核资料缺失、扫描不完整或规则不可用，需人工确认"
+        reason = "复核资料、扫描、规则或文案语境需人工确认"
         if copy_hits:
             reason = f"{reason}；已保留 {len(copy_hits)} 处文案命中证据"
         return AgentResult("verifier", Decision.REVIEW, findings, reason)
