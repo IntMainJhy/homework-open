@@ -1,0 +1,11 @@
+{
+  "product_id": "COPY-DEMO-003",
+  "title": "便携折叠坐垫",
+  "description": "填充物为海绵，使用后包治百病，彻底根治。",
+  "category": "家居",
+  "attributes": {"材质": "海绵", "尺寸": "40×40cm"},
+  "price": 49,
+  "images": [
+    {"image_id": "main", "ocr_text": "便携折叠坐垫", "qr_detected": false, "labels": [], "scan_status": "complete"}
+  ]
+}

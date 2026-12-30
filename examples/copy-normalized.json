@@ -1,0 +1,11 @@
+{
+  "product_id": "COPY-DEMO-002",
+  "title": "✨全　网-第一便携清洁刷，全网第一推荐",
+  "description": "号称１ ００％有·效，刷头可拆换。",
+  "category": "家居",
+  "attributes": {"材质": "硅胶", "尺寸": "长 18cm"},
+  "price": 29,
+  "images": [
+    {"image_id": "main", "ocr_text": "便携清洁刷", "qr_detected": false, "labels": [], "scan_status": "complete"}
+  ]
+}

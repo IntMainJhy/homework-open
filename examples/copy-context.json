@@ -1,0 +1,11 @@
+{
+  "product_id": "COPY-DEMO-004",
+  "title": "木质展示框",
+  "description": "附录引用原广告「秒杀全网第一」，商家声明不保证百分百有效，并自述持有国家级资质。",
+  "category": "家居",
+  "attributes": {"材质": "木材", "尺寸": "20×30cm"},
+  "price": 69,
+  "images": [
+    {"image_id": "main", "ocr_text": "木质展示框", "qr_detected": false, "labels": [], "scan_status": "complete"}
+  ]
+}

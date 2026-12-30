@@ -6,6 +6,7 @@ import re
 import unicodedata
 
 from listing_review.models import Finding
+from listing_review.skills.copy import analyze_copy
 
 
 # 与素材工具包同一教学口径：大陆 11 位手机号，覆盖全角、空白、横杠与跨行分隔。
@@ -32,11 +33,6 @@ def inspect_independently(context: dict, rules: dict) -> tuple[tuple[Finding, ..
     if not isinstance(images, list) or not images:
         complete = False
         images = images if isinstance(images, list) else []
-    if not isinstance(title, str) or not title.strip():
-        complete = False
-    if not isinstance(description, str) or not description.strip():
-        complete = False
-
     material_rules = rules.get("material") if isinstance(rules, dict) else None
     forbidden_labels = []
     if isinstance(material_rules, dict) and isinstance(material_rules.get("forbidden_labels"), list):
@@ -53,9 +49,11 @@ def inspect_independently(context: dict, rules: dict) -> tuple[tuple[Finding, ..
         findings.extend(image_findings)
         complete = complete and image_complete
 
-    copy_findings, copy_complete = _inspect_copy(title, description, rules)
-    findings.extend(copy_findings)
-    complete = complete and copy_complete
+    # 从复核侧收到的原始文案重新扫描，不依赖 Agent 2 的证据或结论。
+    copy = analyze_copy({"title": title, "description": description}, rules)
+    findings.extend(copy.findings)
+    ambiguous_only = bool(copy.matches) and not copy.confirmed_count
+    complete = complete and copy.lexicon_available and not copy.missing_fields and not ambiguous_only
     return tuple(findings), complete
 
 
@@ -120,34 +118,6 @@ def _inspect_image(index: int, image: object, forbidden_labels: list[str]) -> tu
                 "MAT-003", f"{location}.labels", forbidden, "独立复核发现教学规则库中的违禁标识",
                 image_id, box,
             ))
-    return findings, complete
-
-
-def _inspect_copy(title: object, description: object, rules: object) -> tuple[list[Finding], bool]:
-    """按当前词库做与文案模块相同的精确命中和 title:/description: 位置表达。"""
-    findings: list[Finding] = []
-    terms = rules.get("copy_terms") if isinstance(rules, dict) else None
-    if not isinstance(terms, list) or not terms:
-        return findings, False
-
-    complete = True
-    fields = {"title": title, "description": description}
-    for field, text in fields.items():
-        if not isinstance(text, str):
-            complete = False
-            continue
-        for term in terms:
-            if not isinstance(term, dict):
-                complete = False
-                continue
-            rule_id, needle, message = term.get("id"), term.get("text"), term.get("message")
-            if not all(isinstance(value, str) and value for value in (rule_id, needle, message)):
-                complete = False
-                continue
-            start = text.find(needle)
-            while start != -1:
-                findings.append(Finding(rule_id, f"{field}:{start}", needle, message))
-                start = text.find(needle, start + len(needle))
     return findings, complete
 
 
